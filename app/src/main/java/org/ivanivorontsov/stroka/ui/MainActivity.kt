@@ -142,6 +142,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private var previewDoc: Doc? = null
     private lateinit var python: PythonRunner
     private lateinit var js: JsRunner
+    private lateinit var jvm: org.ivanivorontsov.stroka.run.JvmRunner
     private lateinit var voice: VoiceInput
     private val git = GitOps { line -> main.post { appendConsole(line + "\n", Kind.INFO) } }
 
@@ -192,6 +193,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         setContentView(R.layout.activity_main)
         python = PythonRunner(this)
         js = JsRunner(this)
+        jvm = org.ivanivorontsov.stroka.run.JvmRunner(this)
         voice = VoiceInput(this, this)
         bindViews()
         setupInsets()
@@ -295,6 +297,9 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             R.id.action_build_apk -> requestBuild("apk")
             R.id.action_build_exe -> requestBuild("exe")
             R.id.action_build_setup -> requestBuild("setup")
+            R.id.action_build_native -> MaterialAlertDialogBuilder(this).setTitle("Нативная сборка «Понятного»")
+                .setItems(arrayOf("Windows (.exe, x86-64)", "Linux (x86-64)")) { _, w -> requestBuild(if (w == 0) "native-windows" else "native-linux") }
+                .setNegativeButton("Отмена", null).show()
             R.id.action_build_folder -> pickBuildFolder()
             R.id.action_ai -> openAiChat()
             R.id.action_ponyatny_help -> showPonyatnyHelp()
@@ -1093,6 +1098,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         consoleInput.setText("")
         appendConsole(line + "\n", Kind.INPUT)
         if (python.isRunning) python.provideInput(line)
+        if (jvm.isRunning) jvm.provideInput(line)
     }
 
     private fun runCurrent() {
@@ -1106,8 +1112,72 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             Lang.JAVASCRIPT -> runJs(code, d.name)
             Lang.PONYATNY -> runPonyatny(code, d.name)
             Lang.HTML, Lang.CSS, Lang.MARKDOWN -> openPreview()
-            else -> showUniversalSourcePreview(d)
+            Lang.KOTLIN, Lang.JAVA -> runJvm(d)
+            Lang.JSON -> showJsonPreview(d)
+            else -> explainNotRunnable(d)
         }
+    }
+
+    /** Почему файл нельзя запустить и что можно сделать вместо этого. */
+    private fun explainNotRunnable(d: Doc) {
+        val why = when (d.lang) {
+            Lang.C, Lang.CPP -> "C и C++ на телефоне пока не компилируются: в Строке нет компилятора C. Соберите на компьютере (gcc main.c -o main) или в GitHub Actions (меню → GitHub Actions)."
+            Lang.TYPESCRIPT -> "TypeScript нужно сначала перевести в JavaScript (tsc). Переименуйте файл в .js, если в нём нет типов."
+            Lang.GDSCRIPT -> "GDScript выполняется только внутри Godot. Откройте проект в Godot 4 на компьютере или в Godot для Android."
+            Lang.ASM6502 -> "Ассемблер 6502 собирается dasm на компьютере (dasm game.asm -f3 -ogame.bin) и запускается в эмуляторе Stella."
+            else -> if (d.name.endsWith(".kts", true)) "Kotlin Script (.kts) — это сценарий Gradle, а не программа. Для программы создайте .kt с fun main()." else "Файлы «${d.lang.title}» не запускаются: это данные или текст."
+        }
+        appendConsole("ℹ $why\n", Kind.INFO)
+        showUniversalSourcePreview(d)
+        panelStatus.text = "Не запускается: ${d.name}"
+    }
+
+    private fun showJsonPreview(d: Doc) {
+        val t = d.text.trim()
+        val pretty = try {
+            if (t.startsWith("[")) org.json.JSONArray(t).toString(2) else org.json.JSONObject(t).toString(2)
+        } catch (e: Exception) {
+            appendConsole("JSON с ошибкой: ${e.message}\n", Kind.ERR)
+            null
+        }
+        if (pretty != null) appendConsole("JSON корректен\n", Kind.INFO)
+        showUniversalSourcePreview(if (pretty != null) Doc(d.ref, pretty) else d)
+    }
+
+    private fun runJvm(d: Doc) {
+        if (python.isRunning || js.isRunning || jvm.isRunning) { toast("Программа уже выполняется"); return }
+        when (org.ivanivorontsov.stroka.build.JvmProgram.kind(d.name, d.text)) {
+            org.ivanivorontsov.stroka.build.JvmProgram.Kind.ANDROID_ACTIVITY -> {
+                MaterialAlertDialogBuilder(this).setTitle("Приложение Android")
+                    .setMessage("В файле экран Android (Activity). Его нельзя запустить в консоли — соберите APK и установите.")
+                    .setPositiveButton("Собрать APK") { _, _ -> requestBuild("apk") }
+                    .setNegativeButton("Отмена", null).show()
+                return
+            }
+            org.ivanivorontsov.stroka.build.JvmProgram.Kind.NONE -> {
+                appendConsole(if (d.lang == Lang.KOTLIN) "ℹ Чтобы запустить файл Kotlin, добавьте fun main() { … }. Для приложения Android нужен класс Activity — тогда соберите APK.\n"
+                    else "ℹ Чтобы запустить файл Java, добавьте public static void main(String[] args). Для приложения Android нужен класс Activity — тогда соберите APK.\n", Kind.INFO)
+                showPanel(false)
+                return
+            }
+            else -> {}
+        }
+        showPanel(false)
+        hideKeyboard()
+        appendConsole("▶ ${d.lang.title.lowercase()} ${d.name}\n", Kind.INFO)
+        panelStatus.text = "Компиляция…"
+        inputRow.visibility = View.VISIBLE
+        jvm.run(d.text, d.name, { BuildCoordinator.prepare(this) }, object : org.ivanivorontsov.stroka.run.JvmRunner.Sink {
+            override fun onOutput(text: String, error: Boolean) {
+                if (text.startsWith("▶ запуск")) panelStatus.text = "Выполняется…"
+                appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+            }
+            override fun onFinished(code: Int, millis: Long) {
+                inputRow.visibility = View.GONE
+                panelStatus.text = "Завершено: код $code, $millis мс"
+                appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
+            }
+        })
     }
 
     private fun showUniversalSourcePreview(doc: Doc) {
@@ -1203,6 +1273,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private fun stopRun() {
         if (python.isRunning) python.stop()
         if (js.isRunning) js.stop()
+        if (jvm.isRunning) { jvm.stop(); appendConsole("Остановка: программа получит прерывание; бесконечный цикл без ввода может работать до выхода из Строки.\n", Kind.INFO) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1218,6 +1289,17 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         w.webViewClient = object : WebViewClient() {}
         w.addJavascriptInterface(StrokaJs(), "Stroka")
         w.webChromeClient = object : WebChromeClient() {
+            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
+                val input = EditText(this@MainActivity).apply { setText(defaultValue.orEmpty()); setSingleLine(true) }
+                val box = FrameLayout(this@MainActivity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
+                var answered = false
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle(message.orEmpty().ifBlank { "Ввод" }).setView(box)
+                    .setPositiveButton("ОК") { _, _ -> answered = true; result.confirm(input.text.toString()) }
+                    .setNegativeButton("Отмена") { _, _ -> answered = true; result.cancel() }
+                    .setOnDismissListener { if (!answered) result.cancel() }.show()
+                return true
+            }
+
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 val err = m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING
                 appendConsole("[страница] ${m.message()}" + (if (m.lineNumber() > 0) " (стр. ${m.lineNumber()})" else "") + "\n", if (err) Kind.ERR else Kind.OUT)
@@ -1261,7 +1343,12 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         refreshPreview()
     }
 
+    private var livePon = false
+
     private fun refreshPreview() {
+        val cur0 = docs.getOrNull(current)
+        if (livePon && cur0 != null && cur0.lang == Lang.PONYATNY) { captureEditor(cur0); runPonyatnyLive(cur0.text, cur0.name); return }
+        livePon = false
         val target = previewDoc ?: pickPreviewTarget() ?: return
         previewDoc = target
         if (docs.getOrNull(current) === target) captureEditor(target)
@@ -1276,10 +1363,21 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         loadPreview(target)
     }
 
+    /** Консоль прямо в предпросмотре: console.log/warn/error и ошибки страницы видны под страницей. */
+    private fun withLiveConsole(html: String): String {
+        if (!prefs.previewConsole) return html
+        val js = """<script>(function(){var b,l;function box(){if(b)return;b=document.createElement('div');b.id='__stroka_console';b.style.cssText='position:fixed;left:0;right:0;bottom:0;max-height:32%;overflow:auto;font:12px monospace;background:rgba(20,20,20,.92);color:#ddd;z-index:2147483647;border-top:1px solid #555';var h=document.createElement('div');h.textContent='консоль ✕';h.style.cssText='padding:2px 6px;color:#9ab;cursor:pointer';h.onclick=function(){b.style.display='none'};b.appendChild(h);l=document.createElement('div');b.appendChild(l);(document.body||document.documentElement).appendChild(b)}
+function add(c,a){try{box();b.style.display='block';var d=document.createElement('div');d.style.cssText='padding:1px 6px;white-space:pre-wrap;color:'+c;d.textContent=Array.prototype.map.call(a,function(x){if(typeof x==='string')return x;try{return JSON.stringify(x)}catch(e){return String(x)}}).join(' ');l.appendChild(d);b.scrollTop=b.scrollHeight}catch(e){}}
+['log','info','warn','error'].forEach(function(k){var o=console[k];console[k]=function(){o.apply(console,arguments);var a=arguments;var f=function(){add(k==='error'?'#f88':k==='warn'?'#fd6':'#ddd',a)};document.body?f():addEventListener('DOMContentLoaded',f)}});
+addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка: '+e.message+(e.lineno?' (стр. '+e.lineno+')':'')])};document.body?f():addEventListener('DOMContentLoaded',f)});})();</script>"""
+        val head = Regex("(?i)<head[^>]*>").find(html)
+        return if (head != null) html.substring(0, head.range.last + 1) + js + html.substring(head.range.last + 1) else js + html
+    }
+
     private fun loadPreview(target: Doc) {
         val w = ensurePreview()
         val base = (target.ref as? DocRef.Local)?.let { "file://" + File(it.path).parent + "/" }
-        val html = if (target.lang == Lang.MARKDOWN) MarkdownHtml.render(target.text, isNight()) else target.text
+        val html = if (target.lang == Lang.MARKDOWN) MarkdownHtml.render(target.text, isNight()) else withLiveConsole(target.text)
         panelStatus.text = "Просмотр: ${target.name}"
         w.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
     }
@@ -1631,8 +1729,42 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
 
+    /** Окна, игры, кнопки, калькулятор — запускаются в предпросмотре так же, как в собранном APK. */
+    private fun ponIsInteractive(code: String): Boolean =
+        Regex("""(?<![\p{L}_])(окно|каждый_кадр|кнопка|поле_ввода|при_клике|при_клавише|залей|холст|стд/3д|сцена_3д)\s*\(|подключи\s+"стд/(игра|3д)"""", RegexOption.IGNORE_CASE).containsMatchIn(code) ||
+            listOf("сложить", "вычесть", "умножить", "разделить").all { code.contains("функция $it") }
+
+    private fun runPonyatnyLive(code: String, name: String) {
+        showPanel(true)
+        consoleBox.visibility = View.GONE
+        previewBox.visibility = View.VISIBLE
+        panelStatus.text = "«Понятный»: компиляция…"
+        val doc = docs.getOrNull(current)
+        io.execute {
+            try {
+                val assets = BuildCoordinator.prepare(this)
+                val files = OneFileBuild.ponWww(code, name.substringBeforeLast('.'), assets, doc?.let { compileEnvFor(it) } ?: CompileEnv())
+                val dir = File(cacheDir, "pon-live").apply { deleteRecursively(); mkdirs() }
+                for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs(); writeBytes(b) }
+                main.post {
+                    previewDoc = null
+                    livePon = true
+                    ensurePreview().loadUrl("file://" + File(dir, "index.html").absolutePath)
+                    panelStatus.text = "«Понятный»: $name (интерактивно)"
+                }
+            } catch (e: Exception) {
+                main.post {
+                    if (!livePon) showPanel(false)
+                    appendConsole((e.message ?: e.toString()) + "\n", Kind.ERR)
+                    panelStatus.text = "Ошибка компиляции: " + (e.message ?: "").lineSequence().lastOrNull { it.isNotBlank() }.orEmpty().take(120)
+                }
+            }
+        }
+    }
+
     private fun runPonyatny(code: String, name: String) {
         if (python.isRunning || js.isRunning) { toast("Программа уже выполняется"); return }
+        if (ponIsInteractive(code)) { runPonyatnyLive(code, name); return }
         val yadro = try { BuildCoordinator.yadroJs(this) } catch (e: Exception) {
             showPanel(false)
             appendConsole("Не удалось загрузить компилятор «Понятный»: ${e.message}\n", Kind.ERR)
@@ -1801,6 +1933,12 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 .setPositiveButton("ОК", null).show()
             return
         }
+        if (kind.startsWith("native-") && d.lang != Lang.PONYATNY) {
+            MaterialAlertDialogBuilder(this).setTitle("Нативная сборка")
+                .setMessage("Нативный компилятор (машинный код x86-64 без Node.js) есть только у «Понятного» 2.8. Откройте файл .pon.")
+                .setPositiveButton("ОК", null).show()
+            return
+        }
         if ((kind == "exe" || kind == "setup") && d.lang != Lang.PONYATNY && d.lang != Lang.JAVASCRIPT) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Сборка EXE")
@@ -1865,6 +2003,17 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                         appendConsole("Готово за $ms мс: ${setupExe.name} (${setupExe.length()} байт) записан в выбранную папку. Перенесите его на компьютер с Windows и запустите.\n", Kind.INFO)
                         panelStatus.text = "Сборка готова"
                         toast("Установщик готов")
+                    }
+                } else if (kind.startsWith("native-")) {
+                    val target = kind.removePrefix("native-")
+                    val out = File(work, safeFileLabel + if (target == "windows") ".exe" else "")
+                    val bin = OneFileBuild.buildNative(source, target, assets, out, { msg -> main.post { appendConsole(msg + "\n", Kind.INFO) } }, env)
+                    BuildCoordinator.writeToTree(this@MainActivity, tree, bin.name, bin.readBytes())
+                    val ms = (System.nanoTime() - t0) / 1_000_000L
+                    main.post {
+                        appendConsole("Готово за $ms мс: ${bin.name} (${bin.length()} байт) — программа в машинном коде для " + (if (target == "windows") "Windows x64" else "Linux x86-64 (chmod +x перед запуском)") + ".\n", Kind.INFO)
+                        panelStatus.text = "Сборка готова"
+                        toast("Нативная программа готова")
                     }
                 } else {
                     val tmp = File(work, safeFileLabel + ".exe")

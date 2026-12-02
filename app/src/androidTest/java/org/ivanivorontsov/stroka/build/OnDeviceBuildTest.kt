@@ -56,7 +56,7 @@ class OnDeviceBuildTest {
         val device = UiDevice.getInstance(inst)
         val packageName = "org.stroka.app.jcalc"
         runCatching { device.executeShellCommand("pm uninstall $packageName") }
-        val install = device.executeShellCommand("pm install -r \"${apk.absolutePath}\"")
+        val install = DeviceInstall.install(apk)
         assertTrue("Generated Java APK did not install: $install", install.contains("Success"))
         try {
             val launch = device.executeShellCommand("am start -n $packageName/.Main")
@@ -71,7 +71,8 @@ class OnDeviceBuildTest {
             secondField.setText("5")
 
             fun tapAndExpect(button: String, expected: String) {
-                val target = device.wait(Until.findObject(By.text(button)), 5_000)
+                // Кнопки Android по умолчанию пишут текст заглавными (textAllCaps)
+                val target = device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(button), java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE))), 5_000)
                 assertTrue("Button '$button' missing", target != null)
                 target!!.click()
                 assertTrue("Button '$button' did not produce '$expected'", device.wait(Until.hasObject(By.text(expected)), 5_000))
@@ -92,7 +93,7 @@ class OnDeviceBuildTest {
         val device = UiDevice.getInstance(inst)
         val packageName = ApkPacker.packageName("Калькулятор")
         runCatching { device.executeShellCommand("pm uninstall $packageName") }
-        val install = device.executeShellCommand("pm install -r \"\${apk.absolutePath}\"")
+        val install = DeviceInstall.install(apk)
         assertTrue("Generated Понятный APK did not install: $install", install.contains("Success"))
         try {
             val launch = device.executeShellCommand("am start -n $packageName/.Main")

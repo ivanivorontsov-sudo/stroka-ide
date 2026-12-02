@@ -65,7 +65,8 @@ object JavaTextBlocks {
             parts += escape(text) + if (last || joined) "" else "\\n"
         }
         // Одна строка исходника = один литерал; переводы строк исходника сохраняются
-        return parts.joinToString(" +\n") { "\"" + it + "\"" }
+        // В скобках: иначе """…""".trim() применился бы только к последнему литералу
+        return parts.joinToString(" +\n", "(", ")") { "\"" + it + "\"" }
     }
 
     private fun escape(s: String): String {

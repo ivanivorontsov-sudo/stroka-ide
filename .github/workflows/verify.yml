@@ -38,7 +38,7 @@ jobs:
           STROKA_EVIDENCE: ${{ runner.temp }}/stroka-evidence
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug assembleDebugAndroidTest
+          tools/ci/gradle-retry.sh testDebugUnitTest assembleDebug assembleDebugAndroidTest
 
       - name: Upload unit test reports
         if: always()

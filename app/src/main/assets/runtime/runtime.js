@@ -13,6 +13,7 @@
       ask: function (q) { var v = window.prompt(q || "Ввод", ""); return v === null || v === undefined ? null : v; },
       feature: function (s) { log("✔ " + String(s), false); },
       gfx: root.PonyatnyGrafika ? root.PonyatnyGrafika.create(document, { mount: document.getElementById("outwrap") || document.body, error: function (m) { log("Ошибка. " + m, true); } }) : undefined,
+      gfx3d: root.PonyatnyGrafika3D ? root.PonyatnyGrafika3D.create(document, { mount: document.getElementById("outwrap") || document.body, error: function (m) { log("Ошибка. " + m, true); } }) : undefined,
       maxSteps: 5000000,
       args: [],
       system: window.StrokaSystem || null

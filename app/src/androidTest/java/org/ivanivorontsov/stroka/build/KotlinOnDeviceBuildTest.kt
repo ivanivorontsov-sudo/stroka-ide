@@ -41,7 +41,7 @@ class KotlinOnDeviceBuildTest {
         val pkg = Regex("""^\s*package\s+([\w.]+)""", RegexOption.MULTILINE).find(src)?.groupValues?.get(1)
             ?: ApkPacker.packageName("Счётчик")
         runCatching { device.executeShellCommand("pm uninstall $pkg") }
-        val install = device.executeShellCommand("pm install -r \"${apk.absolutePath}\"")
+        val install = DeviceInstall.install(apk)
         assertTrue("Kotlin APK не установился: $install", install.contains("Success"))
         device.executeShellCommand("monkey -p $pkg -c android.intent.category.LAUNCHER 1")
         assertNotNull("Окно Kotlin-приложения не появилось", device.wait(Until.findObject(By.textContains("Нажато")), 20_000))
