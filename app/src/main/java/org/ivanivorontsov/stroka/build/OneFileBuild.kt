@@ -158,12 +158,7 @@ object OneFileBuild {
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {
             www["index.html"] = source.toByteArray(Charsets.UTF_8)
         } else {
-            val compiled = js ?: throw BuildException("Нет JavaScript для оболочки.")
-            val mode = PonyatnyJs.detectMode(source, compiled)
-            val wrap = PonyatnyJs.wrap(compiled, label, mode)
-            www.putAll(assets.runtime)
-            www["yadro.js"] = assets.yadroText.toByteArray(Charsets.UTF_8)
-            www["program.js"] = wrap.toByteArray(Charsets.UTF_8)
+            www.putAll(wwwFor(source, js ?: throw BuildException("Нет JavaScript для оболочки."), label, assets))
         }
         val pkg = ApkPacker.packageName(label)
         val java = assets.mainJava.ifBlank { throw BuildException("Нет шаблона Main.java") }
@@ -219,6 +214,18 @@ object OneFileBuild {
             iconPng = iconPng
         )
     }
+
+    private fun wwwFor(source: String, compiled: String, label: String, assets: BuildAssets): Map<String, ByteArray> {
+        val mode = PonyatnyJs.detectMode(source, compiled)
+        val www = HashMap<String, ByteArray>(assets.runtime)
+        www["yadro.js"] = assets.yadroText.toByteArray(Charsets.UTF_8)
+        www["program.js"] = PonyatnyJs.wrap(compiled, label, mode).toByteArray(Charsets.UTF_8)
+        return www
+    }
+
+    /** Файлы оболочки (index.html, графика, ядро, программа) — те же, что в APK; для живого запуска в Строке. */
+    fun ponWww(source: String, label: String, assets: BuildAssets, env: CompileEnv = CompileEnv()): Map<String, ByteArray> =
+        wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets)
 
     fun buildKotlinApk(
         source: String,
