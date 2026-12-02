@@ -96,7 +96,12 @@ object BuildCoordinator {
             cacheDir = File(ctx.filesDir, "lib-cache"),
             kotlinStdlib = File(libDir, "kotlin/kotlin-stdlib-2.4.0.jar").takeIf { it.isFile },
             setupStub = try { assetBytes(ctx, "templates/stroka-setup-stub.exe") } catch (_: Exception) { ByteArray(0) },
-            qjsLinuxAmd64 = try { assetBytes(ctx, "templates/qjs-linux-x86_64") } catch (_: Exception) { ByteArray(0) }
+            qjsLinuxAmd64 = try { assetBytes(ctx, "templates/qjs-linux-x86_64") } catch (_: Exception) { ByteArray(0) },
+            sdl2 = try { assetBytes(ctx, "templates/windows-sdl/SDL2.dll") } catch (_: Exception) { ByteArray(0) },
+            sdl2Image = try { assetBytes(ctx, "templates/windows-sdl/SDL2_image.dll") } catch (_: Exception) { ByteArray(0) },
+            sdlLicense = try { assetBytes(ctx, "templates/windows-sdl/LICENSE-SDL2.txt") } catch (_: Exception) { ByteArray(0) },
+            jarLaunch = try { assetBytes(ctx, "templates/jar-launch.exe") } catch (_: Exception) { ByteArray(0) },
+            pyLaunch = try { assetBytes(ctx, "templates/py-launch.exe") } catch (_: Exception) { ByteArray(0) }
         )
     }
 
@@ -128,7 +133,12 @@ object BuildCoordinator {
             cacheDir = File(root, "app/build/lib-cache"),
             kotlinStdlib = File(root, "app/src/main/assets/libs/kotlin/kotlin-stdlib-2.4.0.jar").takeIf { it.isFile },
             setupStub = File(root, "app/src/main/assets/templates/stroka-setup-stub.exe").let { if (it.isFile) it.readBytes() else ByteArray(0) },
-            qjsLinuxAmd64 = File(root, "app/src/main/assets/templates/qjs-linux-x86_64").let { if (it.isFile) it.readBytes() else ByteArray(0) }
+            qjsLinuxAmd64 = File(root, "app/src/main/assets/templates/qjs-linux-x86_64").let { if (it.isFile) it.readBytes() else ByteArray(0) },
+            sdl2 = File(root, "app/src/main/assets/templates/windows-sdl/SDL2.dll").let { if (it.isFile) it.readBytes() else ByteArray(0) },
+            sdl2Image = File(root, "app/src/main/assets/templates/windows-sdl/SDL2_image.dll").let { if (it.isFile) it.readBytes() else ByteArray(0) },
+            sdlLicense = File(root, "app/src/main/assets/templates/windows-sdl/LICENSE-SDL2.txt").let { if (it.isFile) it.readBytes() else ByteArray(0) },
+            jarLaunch = File(root, "app/src/main/assets/templates/jar-launch.exe").let { if (it.isFile) it.readBytes() else ByteArray(0) },
+            pyLaunch = File(root, "app/src/main/assets/templates/py-launch.exe").let { if (it.isFile) it.readBytes() else ByteArray(0) }
         )
     }
 

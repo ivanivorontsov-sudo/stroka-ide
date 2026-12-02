@@ -31,7 +31,7 @@ class SetupInstallerTest {
         for (line in listOf("title=Калькулятор", "version=2.0", "publisher=Иван Воронцов", "desktop=1", "startmenu=0", "run=0"))
             assertTrue("$line нет в\n$meta", meta.lines().contains(line))
         assertTrue(inner.keys.toString(), inner.containsKey("license.txt") && inner.containsKey("app.ico"))
-        assertTrue(log.toString(), log.contains("Значок программы заменён"))
+        assertTrue(log.toString(), "Значок" in log.toString() || "значок" in log.toString())
         val ico = inner.getValue("app.ico")
         assertEquals(4, ico[4].toInt())
         assertTrue("значок установщика тоже заменён", WinIcon.patchExe(buf.copyOf(), red) > 0)

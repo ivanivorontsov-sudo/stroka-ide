@@ -1925,11 +1925,19 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         val d = docs.getOrNull(current) ?: run { toast("Откройте файл программы"); return }
         captureEditor(d)
         if (prefs.autosave) saveAllDirty()
-        val allowed = d.lang == Lang.PONYATNY || d.lang == Lang.JAVASCRIPT || d.lang == Lang.HTML || d.lang == Lang.JAVA || d.lang == Lang.KOTLIN || d.lang == Lang.PYTHON
+        val setupOk = d.lang == Lang.PONYATNY || d.lang == Lang.C || d.lang == Lang.CPP || d.lang == Lang.GO || d.lang == Lang.JAVA || d.lang == Lang.KOTLIN || d.lang == Lang.PYTHON || d.name.endsWith(".exe", true)
+        val allowed = setupOk || d.lang == Lang.JAVASCRIPT || d.lang == Lang.HTML
         if (!allowed) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Сборка")
-                .setMessage("На телефоне собираются программы на «Понятном», Java, Python, JavaScript и HTML. Откройте файл .pon, .java, .py или шаблон калькулятора.")
+                .setMessage("На телефоне собираются APK из «Понятного», Java, Kotlin, Python, JavaScript и HTML. Установщик Windows (без JS) — из «Понятного», C/C++, Go, Java/Kotlin, Python или готового .exe.")
+                .setPositiveButton("ОК", null).show()
+            return
+        }
+        if (kind == "setup" && !setupOk) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Установщик Windows")
+                .setMessage("Установщик без JavaScript собирается из программы на «Понятном» (машинный код), C/C++, Go, Java/Kotlin, Python или из готового .exe. Для JavaScript используйте «Собрать EXE» (QuickJS).")
                 .setPositiveButton("ОК", null).show()
             return
         }
@@ -1939,10 +1947,10 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 .setPositiveButton("ОК", null).show()
             return
         }
-        if ((kind == "exe" || kind == "setup") && d.lang != Lang.PONYATNY && d.lang != Lang.JAVASCRIPT) {
+        if (kind == "exe" && d.lang != Lang.PONYATNY && d.lang != Lang.JAVASCRIPT) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Сборка EXE")
-                .setMessage("Windows EXE на телефоне собирается из программы на «Понятном» или JavaScript (встроенный QuickJS). Для Java и Python соберите APK.")
+                .setMessage("Переносной EXE с QuickJS собирается из «Понятного» или JavaScript. Для установщика без JS (машинный код, C, Go, Java, Python) выберите «Собрать установщик Windows».")
                 .setPositiveButton("ОК", null).show()
             return
         }
@@ -1994,13 +2002,14 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                         license = prefs.setupLicense, icon = iconPng?.let { IconComposer.pixels(it) }
                     )
                     val tmp = File(work, safeFileLabel + "-" + prefs.buildVersionName + "-Setup.exe")
+                    val srcFile = (d.ref as? DocRef.Local)?.let { java.io.File(it.path).takeIf { f -> f.isFile } }
                     val setupExe = OneFileBuild.buildSetup(source, fileName, label, work, assets, tmp, { msg ->
                         main.post { appendConsole(msg + "\n", Kind.INFO) }
-                    }, env, opts)
+                    }, env, opts, srcFile)
                     val uri = BuildCoordinator.writeToTree(this@MainActivity, tree, setupExe.name, setupExe.readBytes())
                     val ms = (System.nanoTime() - t0) / 1_000_000L
                     main.post {
-                        appendConsole("Готово за $ms мс: ${setupExe.name} (${setupExe.length()} байт) записан в выбранную папку. Перенесите его на компьютер с Windows и запустите.\n", Kind.INFO)
+                        appendConsole("Готово за $ms мс: ${setupExe.name} (${setupExe.length()} байт) — установщик Windows без JavaScript. Перенесите на компьютер с Windows и запустите. Тихая установка: /S, папка: /D=…\n", Kind.INFO)
                         panelStatus.text = "Сборка готова"
                         toast("Установщик готов")
                     }

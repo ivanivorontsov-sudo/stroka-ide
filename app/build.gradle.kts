@@ -37,8 +37,8 @@ android {
         applicationId = "org.ivanivorontsov.stroka"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "1.11.0"
+        versionCode = 17
+        versionName = "1.12.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters.clear()
@@ -112,6 +112,7 @@ dependencies {
     // explicitly; without kotlin-reflect the compiler fails on the phone with
     // NoClassDefFoundError: kotlin/reflect/jvm/ReflectJvmMapping.
     implementation("org.jetbrains.kotlin:kotlin-reflect:2.4.0")
+    implementation("org.tukaani:xz:1.10") // распаковка zig (tar.xz) для кросс-сборки C под Windows
     implementation("org.jetbrains.intellij.deps:trove4j:1.0.20200330")
     implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.4.0")
     implementation("org.jdom:jdom:2.0.2")

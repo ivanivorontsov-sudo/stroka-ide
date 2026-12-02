@@ -15,6 +15,7 @@ enum class Lang(
     CSS("CSS", listOf("css", "scss", "less"), null, "/*", "*/"),
     KOTLIN("Kotlin", listOf("kt", "kts"), "//", "/*", "*/"),
     JAVA("Java", listOf("java"), "//", "/*", "*/"),
+    GO("Go", listOf("go"), "//", "/*", "*/"),
     C("C", listOf("c", "h"), "//", "/*", "*/"),
     CPP("C++", listOf("cpp", "cc", "cxx", "hpp", "hh", "hxx", "ino"), "//", "/*", "*/"),
     JSON("JSON", listOf("json", "jsonc"), null, null, null),
@@ -32,6 +33,7 @@ enum class Lang(
             val lower = name.lowercase()
             if (lower == "makefile" || lower == "dockerfile") return PLAIN
             val ext = lower.substringAfterLast('.', "")
+            if (ext == "exe") return PLAIN
             return entries.firstOrNull { ext in it.exts } ?: PLAIN
         }
     }

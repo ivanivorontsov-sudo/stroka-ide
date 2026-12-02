@@ -45,12 +45,14 @@ class LangSpec(
         private val asmRegs = w("a x y")
         private val cssKeywords = w("important inherit initial unset auto none block inline flex grid absolute relative fixed sticky solid dashed bold normal center left right top bottom")
 
+        private val goKw = w("package import func return var const if else for range switch case default type struct interface map chan go defer select fallthrough break continue goto")
         fun of(lang: Lang): LangSpec = when (lang) {
             Lang.PYTHON -> LangSpec(keywords = pyKeywords - w("True False None"), constants = w("True False None"), builtins = pyBuiltins, lineComments = listOf("#"), tripleQuotes = true, decorators = true)
             Lang.JAVASCRIPT -> LangSpec(keywords = jsKeywords, builtins = jsBuiltins, constants = jsConstants, lineComments = listOf("//"), blockComment = "/*" to "*/", quotes = "\"'`", extraIdentChars = "_$")
             Lang.TYPESCRIPT -> LangSpec(keywords = jsKeywords + tsExtra, types = tsTypes, builtins = jsBuiltins, constants = jsConstants, lineComments = listOf("//"), blockComment = "/*" to "*/", quotes = "\"'`", decorators = true, extraIdentChars = "_$")
             Lang.KOTLIN -> LangSpec(keywords = ktKeywords - setOf("null"), types = ktTypes, builtins = ktBuiltins, constants = w("true false null"), lineComments = listOf("//"), blockComment = "/*" to "*/", tripleQuotes = true, quotes = "\"'", decorators = true)
             Lang.JAVA -> LangSpec(keywords = javaKeywords, types = javaTypes, constants = w("true false null"), lineComments = listOf("//"), blockComment = "/*" to "*/", decorators = true)
+            Lang.GO -> LangSpec(keywords = goKw, lineComments = listOf("//"), blockComment = "/*" to "*/")
             Lang.C -> LangSpec(keywords = cKeywords, types = cTypes, builtins = cBuiltins, constants = w("NULL true false EOF"), lineComments = listOf("//"), blockComment = "/*" to "*/", preprocessor = true)
             Lang.CPP -> LangSpec(keywords = cKeywords + cppExtra, types = cTypes + cppTypes, builtins = cBuiltins, constants = w("NULL true false nullptr EOF"), lineComments = listOf("//"), blockComment = "/*" to "*/", preprocessor = true)
             Lang.GDSCRIPT -> LangSpec(keywords = gdKeywords, types = gdTypes, builtins = gdBuiltins, constants = gdConstants, lineComments = listOf("#"), tripleQuotes = true, decorators = true)
