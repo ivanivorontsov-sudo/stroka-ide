@@ -1,0 +1,4 @@
+id=ponyatny-svetofor
+title=Понятный: окно «Светофор»
+lang=ponyatny
+main=svetofor.pon
