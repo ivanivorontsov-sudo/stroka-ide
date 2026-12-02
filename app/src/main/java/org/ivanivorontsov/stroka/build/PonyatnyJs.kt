@@ -124,26 +124,58 @@ try {
         return null
     }
 
-    private fun compileWithWebView(ctx: android.content.Context, source: String, yadroSource: String, env: CompileEnv): String {
+    private fun compileWithWebView(ctx: android.content.Context, source: String, yadroSource: String, env: CompileEnv): String =
+        evalInWebView(ctx, yadroSource, "", env, "{ok:true,js:PonyatnyYadro.compile(" + JSONObject.quote(source) + ",{file:" + json(env.fileName) + ",resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);}})}", "js")
+
+    /** Нативная сборка (Понятный 2.8): frontend → PonyatnyNativ.buildNative → байты (base64 через JSON). */
+    fun compileNative(source: String, yadroSource: String, nativSource: String, target: String, env: CompileEnv = CompileEnv()): ByteArray {
+        if (yadroSource.isBlank()) throw BuildException("Не найден компилятор «Понятный».")
+        val prepared = LibResolver.preparePonyatny(source, env)
+        val expr = "(function(){var p=PonyatnyYadro.frontend(" + JSONObject.quote(source) + ",{file:" + json(prepared.fileName) +
+            ",resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);}});var b=PonyatnyNativ.buildNative(p,{target:" + json(target) +
+            "});var s='';for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,Array.prototype.slice.call(b,i,i+8192));return {ok:true,bin:btoa(s)};})()"
+        val ctx = appContext
+        val b64 = if (ctx != null) evalInWebView(ctx, yadroSource, nativSource, prepared, expr, "bin")
+            else nativeWithNode(yadroSource, nativSource, prepared, expr)
+        return java.util.Base64.getDecoder().decode(b64.trim())
+    }
+
+    private fun nativeWithNode(yadroSource: String, nativSource: String, env: CompileEnv, expr: String): String {
+        val node = findNode() ?: throw BuildException("Нет движка JavaScript для компилятора «Понятный».")
+        val work = File(System.getProperty("java.io.tmpdir"), "stroka-nat-" + System.nanoTime()).apply { mkdirs() }
+        try {
+            File(work, "yadro.js").writeText(yadroSource, Charsets.UTF_8)
+            File(work, "nativ.js").writeText(nativSource, Charsets.UTF_8)
+            val script = File(work, "n.cjs")
+            script.writeText("const fs=require('fs');globalThis.PonyatnyYadro=require('./yadro.js');globalThis.btoa=(s)=>Buffer.from(s,'latin1').toString('base64');" +
+                "require('./nativ.js');var STROKA_STD=" + JsonTxt.objectOf(env.std) + ";var STROKA_FILES=" + JsonTxt.objectOf(env.projectFiles) + ";\n" + resolverJs() +
+                "\ntry{const r=" + expr + ";fs.writeFileSync(process.argv[2],r.bin);}catch(e){process.stderr.write(String(e&&e.message?e.message:e));process.exit(1);}\n", Charsets.UTF_8)
+            val out = File(work, "out.b64")
+            val p = ProcessBuilder(node, script.absolutePath, out.absolutePath).directory(work).redirectErrorStream(true).start()
+            val msg = p.inputStream.bufferedReader().readText()
+            if (p.waitFor() != 0) throw BuildException("Нативная сборка «Понятного» не удалась.\n" + msg.trim())
+            return out.readText()
+        } finally { work.deleteRecursively() }
+    }
+
+    private fun evalInWebView(ctx: android.content.Context, yadroSource: String, extraJs: String, env: CompileEnv, okExpr: String, key: String): String {
         val latch = CountDownLatch(1)
         val box = AtomicReference<Any>()
         val app = ctx.applicationContext
         val stdJson = JsonTxt.objectOf(env.std)
         val filesJson = JsonTxt.objectOf(env.projectFiles)
-        val fileName = json(env.fileName)
         val run = Runnable {
             try {
                 val web = WebView(app)
                 web.settings.javaScriptEnabled = true
                 web.webViewClient = object : android.webkit.WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        val expr = "(function(){try{var js=PonyatnyYadro.compile(" + JSONObject.quote(source) +
-                            ",{file:$fileName,resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);}});return {ok:true,js:js};}catch(e){return {ok:false,err:String(e&&e.message?e.message:e)};}})()"
+                        val expr = "(function(){try{return " + okExpr + ";}catch(e){return {ok:false,err:String(e&&e.message?e.message:e)};}})()"
                         web.evaluateJavascript(expr) { raw ->
                             try {
                                 val json = unwrapJs(raw)
                                 val obj = JSONObject(json)
-                                if (obj.optBoolean("ok")) box.set(obj.getString("js"))
+                                if (obj.optBoolean("ok")) box.set(obj.getString(key))
                                 else box.set(BuildException("Компилятор «Понятный» не смог обработать программу.\n" + obj.optString("err")))
                             } catch (e: Exception) {
                                 box.set(BuildException("Не удалось разобрать ответ компилятора «Понятный»: ${e.message}"))
@@ -154,7 +186,7 @@ try {
                         }
                     }
                 }
-                val html = "<!doctype html><meta charset=utf-8><script>\n" + yadroSource + "\n" +
+                val html = "<!doctype html><meta charset=utf-8><script>\n" + yadroSource + "\n" + extraJs + "\n" +
                     "var STROKA_STD = " + stdJson + ";\n" +
                     "var STROKA_FILES = " + filesJson + ";\n" +
                     resolverJs() + "\n</script>"
@@ -169,7 +201,7 @@ try {
             throw BuildException("Компилятор «Понятный» нельзя вызывать с главного потока.")
         }
         Handler(main).post(run)
-        if (!latch.await(45, TimeUnit.SECONDS)) throw BuildException("Компилятор «Понятный» не ответил за 45 с.")
+        if (!latch.await(120, TimeUnit.SECONDS)) throw BuildException("Компилятор «Понятный» не ответил за 120 с.")
         val v = box.get()
         if (v is BuildException) throw v
         if (v is String && v.isNotBlank()) return v

@@ -70,4 +70,14 @@ class SingleFileRunTest {
         assertTrue(out, out.contains("Сумма: 42"))
         assertEquals(0, code)
     }
+
+    @Test fun ponyatnyNativeBuildInWebView() {
+        val a = BuildCoordinator.prepare(ctx)
+        val src = "пусть с = 0\nдля к от 1 до 10\n    с = с + к\nконец\nпокажи с\n"
+        val elf = PonyatnyJs.compileNative(src, a.yadroText, a.nativText, "linux")
+        assertEquals(0x7f, elf[0].toInt() and 0xff)
+        val pe = PonyatnyJs.compileNative(src, a.yadroText, a.nativText, "windows")
+        assertEquals('M'.code.toByte(), pe[0])
+        assertTrue(pe.size > 10_000)
+    }
 }

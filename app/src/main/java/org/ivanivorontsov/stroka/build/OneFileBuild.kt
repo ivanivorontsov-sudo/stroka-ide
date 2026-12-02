@@ -14,7 +14,9 @@ class BuildAssets(
     val cacheDir: java.io.File? = null,
     val setupStub: ByteArray = ByteArray(0),
     val qjsLinuxAmd64: ByteArray = ByteArray(0),
-    val kotlinStdlib: File? = null
+    val kotlinStdlib: File? = null,
+    /** Нативный компилятор «Понятного» 2.8 (src/nativ, собран в один JS). */
+    val nativText: String = ""
 )
 
 object OneFileBuild {
@@ -226,6 +228,18 @@ object OneFileBuild {
     /** Файлы оболочки (index.html, графика, ядро, программа) — те же, что в APK; для живого запуска в Строке. */
     fun ponWww(source: String, label: String, assets: BuildAssets, env: CompileEnv = CompileEnv()): Map<String, ByteArray> =
         wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets)
+
+    /** «Понятный» → машинный код x86-64: .exe для Windows или исполняемый файл Linux, без Node.js и QuickJS. */
+    fun buildNative(source: String, target: String, assets: BuildAssets, out: File, log: (String) -> Unit = {}, env: CompileEnv = CompileEnv()): File {
+        if (assets.nativText.isBlank()) throw BuildException("В этой сборке Строки нет нативного компилятора «Понятного».")
+        log("Нативная сборка «Понятного» → " + (if (target == "windows") "Windows .exe" else "Linux"))
+        val bin = PonyatnyJs.compileNative(source, assets.yadroText, assets.nativText, target, env.withStd(assets))
+        out.parentFile?.mkdirs()
+        out.writeBytes(bin)
+        out.setExecutable(true, false)
+        log("Готово: ${out.name}, ${bin.size / 1024} КБ, машинный код x86-64")
+        return out
+    }
 
     fun buildKotlinApk(
         source: String,

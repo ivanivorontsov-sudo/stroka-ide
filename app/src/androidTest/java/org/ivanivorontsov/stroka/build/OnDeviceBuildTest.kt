@@ -71,7 +71,8 @@ class OnDeviceBuildTest {
             secondField.setText("5")
 
             fun tapAndExpect(button: String, expected: String) {
-                val target = device.wait(Until.findObject(By.text(button)), 5_000)
+                // Кнопки Android по умолчанию пишут текст заглавными (textAllCaps)
+                val target = device.wait(Until.findObject(By.text(java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(button), java.util.regex.Pattern.CASE_INSENSITIVE or java.util.regex.Pattern.UNICODE_CASE))), 5_000)
                 assertTrue("Button '$button' missing", target != null)
                 target!!.click()
                 assertTrue("Button '$button' did not produce '$expected'", device.wait(Until.hasObject(By.text(expected)), 5_000))

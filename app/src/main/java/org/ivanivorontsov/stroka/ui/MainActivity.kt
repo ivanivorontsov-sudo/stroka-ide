@@ -297,6 +297,9 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             R.id.action_build_apk -> requestBuild("apk")
             R.id.action_build_exe -> requestBuild("exe")
             R.id.action_build_setup -> requestBuild("setup")
+            R.id.action_build_native -> MaterialAlertDialogBuilder(this).setTitle("Нативная сборка «Понятного»")
+                .setItems(arrayOf("Windows (.exe, x86-64)", "Linux (x86-64)")) { _, w -> requestBuild(if (w == 0) "native-windows" else "native-linux") }
+                .setNegativeButton("Отмена", null).show()
             R.id.action_build_folder -> pickBuildFolder()
             R.id.action_ai -> openAiChat()
             R.id.action_ponyatny_help -> showPonyatnyHelp()
@@ -1930,6 +1933,12 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 .setPositiveButton("ОК", null).show()
             return
         }
+        if (kind.startsWith("native-") && d.lang != Lang.PONYATNY) {
+            MaterialAlertDialogBuilder(this).setTitle("Нативная сборка")
+                .setMessage("Нативный компилятор (машинный код x86-64 без Node.js) есть только у «Понятного» 2.8. Откройте файл .pon.")
+                .setPositiveButton("ОК", null).show()
+            return
+        }
         if ((kind == "exe" || kind == "setup") && d.lang != Lang.PONYATNY && d.lang != Lang.JAVASCRIPT) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Сборка EXE")
@@ -1994,6 +2003,17 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                         appendConsole("Готово за $ms мс: ${setupExe.name} (${setupExe.length()} байт) записан в выбранную папку. Перенесите его на компьютер с Windows и запустите.\n", Kind.INFO)
                         panelStatus.text = "Сборка готова"
                         toast("Установщик готов")
+                    }
+                } else if (kind.startsWith("native-")) {
+                    val target = kind.removePrefix("native-")
+                    val out = File(work, safeFileLabel + if (target == "windows") ".exe" else "")
+                    val bin = OneFileBuild.buildNative(source, target, assets, out, { msg -> main.post { appendConsole(msg + "\n", Kind.INFO) } }, env)
+                    BuildCoordinator.writeToTree(this@MainActivity, tree, bin.name, bin.readBytes())
+                    val ms = (System.nanoTime() - t0) / 1_000_000L
+                    main.post {
+                        appendConsole("Готово за $ms мс: ${bin.name} (${bin.length()} байт) — программа в машинном коде для " + (if (target == "windows") "Windows x64" else "Linux x86-64 (chmod +x перед запуском)") + ".\n", Kind.INFO)
+                        panelStatus.text = "Сборка готова"
+                        toast("Нативная программа готова")
                     }
                 } else {
                     val tmp = File(work, safeFileLabel + ".exe")

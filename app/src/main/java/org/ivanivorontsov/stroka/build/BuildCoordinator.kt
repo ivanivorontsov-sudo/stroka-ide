@@ -79,7 +79,8 @@ object BuildCoordinator {
             "index.html" to assetBytes(ctx, "runtime/index.html"),
             "runtime.js" to assetBytes(ctx, "runtime/runtime.js"),
             "shell.js" to assetBytes(ctx, "runtime/shell.js"),
-            "grafika.js" to assetBytes(ctx, "runtime/grafika.js")
+            "grafika.js" to assetBytes(ctx, "runtime/grafika.js"),
+            "grafika3d.js" to assetBytes(ctx, "runtime/grafika3d.js")
         )
         val libDir = extractLibs(ctx, File(ctx.filesDir, "libs"))
         return BuildAssets(
@@ -90,6 +91,7 @@ object BuildCoordinator {
             exeStub = assetBytes(ctx, "templates/stroka-qjs-stub.exe"),
             toolchain = tc,
             stdText = try { assetText(ctx, "ponyatny/std.js") } catch (_: Exception) { "" },
+            nativText = try { assetText(ctx, "ponyatny/nativ.js") } catch (_: Exception) { "" },
             libDir = libDir,
             cacheDir = File(ctx.filesDir, "lib-cache"),
             kotlinStdlib = File(libDir, "kotlin/kotlin-stdlib-2.4.0.jar").takeIf { it.isFile },
@@ -113,13 +115,15 @@ object BuildCoordinator {
                 "index.html" to File(runtimeDir, "index.html").readBytes(),
                 "runtime.js" to File(runtimeDir, "runtime.js").readBytes(),
                 "shell.js" to File(runtimeDir, "shell.js").readBytes(),
-                "grafika.js" to File(runtimeDir, "grafika.js").readBytes()
+                "grafika.js" to File(runtimeDir, "grafika.js").readBytes(),
+                "grafika3d.js" to File(runtimeDir, "grafika3d.js").readBytes()
             ),
             mainJava = File(root, "app/src/main/assets/toolchain/Main.java").readText(Charsets.UTF_8),
             userKey = key,
             exeStub = stub.readBytes(),
             toolchain = tc,
             stdText = File(root, "app/src/main/assets/ponyatny/std.js").readText(Charsets.UTF_8),
+            nativText = File(root, "app/src/main/assets/ponyatny/nativ.js").let { if (it.isFile) it.readText(Charsets.UTF_8) else "" },
             libDir = File(root, "app/src/main/assets/libs"),
             cacheDir = File(root, "app/build/lib-cache"),
             kotlinStdlib = File(root, "app/src/main/assets/libs/kotlin/kotlin-stdlib-2.4.0.jar").takeIf { it.isFile },
