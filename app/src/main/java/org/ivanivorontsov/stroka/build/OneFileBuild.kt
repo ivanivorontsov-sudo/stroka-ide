@@ -16,7 +16,12 @@ class BuildAssets(
     val qjsLinuxAmd64: ByteArray = ByteArray(0),
     val kotlinStdlib: File? = null,
     /** Нативный компилятор «Понятного» 2.8 (src/nativ, собран в один JS). */
-    val nativText: String = ""
+    val nativText: String = "",
+    val sdl2: ByteArray = ByteArray(0),
+    val sdl2Image: ByteArray = ByteArray(0),
+    val sdlLicense: ByteArray = ByteArray(0),
+    val jarLaunch: ByteArray = ByteArray(0),
+    val pyLaunch: ByteArray = ByteArray(0)
 )
 
 object OneFileBuild {
@@ -81,7 +86,38 @@ object OneFileBuild {
     }
 
 
+    /** Установщик Windows без JS: машинный код, JAR, встроенный Python или готовый .exe, плюс Win32-стаб. */
     fun buildSetup(
+        source: String,
+        fileName: String,
+        label: String,
+        work: File,
+        assets: BuildAssets,
+        outSetup: File,
+        log: (String) -> Unit = {},
+        env: CompileEnv = CompileEnv(),
+        options: SetupOptions = SetupOptions(label),
+        sourceFile: File? = null
+    ): File {
+        if (assets.setupStub.size < 64) throw BuildException("Нет шаблона установщика Windows в этой сборке Строки.")
+        log("Собираю программу для Windows (без JavaScript)")
+        val built = WinProgram.build(source, fileName, label, File(work, "win"), assets, log, env, sourceFile)
+        val icon = options.icon
+        if (icon != null) {
+            val exe = built.files[built.mainExe]
+            if (exe != null && exe.size > 64 && exe[0] == 'M'.code.toByte() && exe[1] == 'Z'.code.toByte()) {
+                val copy = exe.copyOf()
+                val n = WinIcon.patchExe(copy, icon)
+                if (n > 0) { built.files[built.mainExe] = copy; log("Значок программы заменён ($n размеров)") }
+                else log("В файле программы нет места для значка — значок будет только у ярлыков")
+            }
+        }
+        log("Упаковываю установщик: ${options.title} ${options.version}")
+        return SetupPacker.build(assets.setupStub, built.files, built.mainExe, options.copy(title = options.title.ifBlank { label }), outSetup)
+    }
+
+    /** Старый путь: программа на QuickJS (Понятный/JS) внутри установщика. */
+    fun buildSetupJs(
         source: String,
         fileName: String,
         label: String,
@@ -93,19 +129,10 @@ object OneFileBuild {
         options: SetupOptions = SetupOptions(label)
     ): File {
         if (assets.setupStub.size < 64) throw BuildException("Нет шаблона установщика Windows в этой сборке Строки.")
-        log("Собираю программу для Windows")
-        val safe = label.map { if (it == '/' || it == '\\' || it == ':' || it == '*' || it == '?' || it == '"' || it == '<' || it == '>' || it == '|') '_' else it }
-            .joinToString("").trim().take(60).ifBlank { "Программа" }
+        val safe = WinProgram.safeName(label)
         val exe = File(work, "$safe.exe")
         buildExe(source, fileName, label, File(work, "exe"), assets, exe, log, env)
-        val exeBytes = exe.readBytes()
-        val icon = options.icon
-        if (icon != null) {
-            val n = WinIcon.patchExe(exeBytes, icon)
-            log(if (n > 0) "Значок программы заменён ($n размеров)" else "Шаблон программы без места для значка — значок будет только у ярлыков")
-        }
-        log("Упаковываю установщик: ${options.title} ${options.version}")
-        return SetupPacker.build(assets.setupStub, linkedMapOf(exe.name to exeBytes), exe.name, options.copy(title = options.title.ifBlank { label }), outSetup)
+        return SetupPacker.build(assets.setupStub, linkedMapOf(exe.name to exe.readBytes()), exe.name, options.copy(title = options.title.ifBlank { label }), outSetup)
     }
 
     fun buildDeb(

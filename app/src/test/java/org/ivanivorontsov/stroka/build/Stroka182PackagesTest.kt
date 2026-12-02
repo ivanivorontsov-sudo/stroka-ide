@@ -65,7 +65,7 @@ class Stroka182PackagesTest {
         val work = File(root, "app/build/test-182-setup")
         work.deleteRecursively()
         val t0 = System.nanoTime()
-        val setup = OneFileBuild.buildSetup(src, "калькулятор.pon", "Калькулятор", work, assets, File(work, "Калькулятор-Setup.exe"))
+        val setup = OneFileBuild.buildSetupJs(src, "калькулятор.pon", "Калькулятор", work, assets, File(work, "Калькулятор-Setup.exe"))
         println("Setup.exe: ${(System.nanoTime() - t0) / 1_000_000L} мс, ${setup.length()} байт")
         val buf = setup.readBytes()
         assertEquals('M'.code.toByte(), buf[0])
