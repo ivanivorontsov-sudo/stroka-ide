@@ -1,0 +1,4 @@
+id=ponyatny-lovec
+title=Понятный: игра «Ловец звёзд»
+lang=ponyatny
+main=lovec2d.pon
