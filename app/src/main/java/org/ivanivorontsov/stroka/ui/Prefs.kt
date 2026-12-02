@@ -102,6 +102,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("setup_run_after", true)
         set(v) = sp.edit().putBoolean("setup_run_after", v).apply()
 
+    /** Показывать консоль поверх предпросмотра HTML. */
+    var previewConsole: Boolean
+        get() = sp.getBoolean("preview_console", true)
+        set(v) = sp.edit().putBoolean("preview_console", v).apply()
+
     var expanded: Set<String>
         get() = sp.getStringSet("tree_expanded", emptySet()) ?: emptySet()
         set(v) = sp.edit().putStringSet("tree_expanded", HashSet(v)).apply()

@@ -36,7 +36,7 @@ jobs:
       - name: Unit tests
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest
+          tools/ci/gradle-retry.sh testDebugUnitTest
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
           t = f = 0
@@ -73,12 +73,12 @@ jobs:
           STROKA_KEY_ALIAS: ${{ secrets.STROKA_KEY_ALIAS }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon assembleRelease -Pabis=arm64-v8a
+          tools/ci/gradle-retry.sh assembleRelease -Pabis=arm64-v8a
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/Stroka-${VERSION}.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "dist/Stroka-${VERSION}.apk" | tee dist/signature.txt
           grep -qi "016214a577baece89cf5a72a8b71fc4f04fe43439922609fee74303432031438" dist/signature.txt
-          ./gradlew --no-daemon bundleRelease -Pabis=arm64-v8a,x86_64
+          tools/ci/gradle-retry.sh bundleRelease -Pabis=arm64-v8a,x86_64
           cp app/build/outputs/bundle/release/app-release.aab "dist/Stroka-${VERSION}.aab"
           jarsigner -verify -certs "dist/Stroka-${VERSION}.aab" | tail -3
           keytool -printcert -jarfile "dist/Stroka-${VERSION}.aab" | grep -i "SHA256: 01:62:14:A5"

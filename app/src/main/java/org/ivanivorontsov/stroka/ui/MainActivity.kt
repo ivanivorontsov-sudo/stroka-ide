@@ -1360,10 +1360,21 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         loadPreview(target)
     }
 
+    /** Консоль прямо в предпросмотре: console.log/warn/error и ошибки страницы видны под страницей. */
+    private fun withLiveConsole(html: String): String {
+        if (!prefs.previewConsole) return html
+        val js = """<script>(function(){var b,l;function box(){if(b)return;b=document.createElement('div');b.id='__stroka_console';b.style.cssText='position:fixed;left:0;right:0;bottom:0;max-height:32%;overflow:auto;font:12px monospace;background:rgba(20,20,20,.92);color:#ddd;z-index:2147483647;border-top:1px solid #555';var h=document.createElement('div');h.textContent='консоль ✕';h.style.cssText='padding:2px 6px;color:#9ab;cursor:pointer';h.onclick=function(){b.style.display='none'};b.appendChild(h);l=document.createElement('div');b.appendChild(l);(document.body||document.documentElement).appendChild(b)}
+function add(c,a){try{box();b.style.display='block';var d=document.createElement('div');d.style.cssText='padding:1px 6px;white-space:pre-wrap;color:'+c;d.textContent=Array.prototype.map.call(a,function(x){if(typeof x==='string')return x;try{return JSON.stringify(x)}catch(e){return String(x)}}).join(' ');l.appendChild(d);b.scrollTop=b.scrollHeight}catch(e){}}
+['log','info','warn','error'].forEach(function(k){var o=console[k];console[k]=function(){o.apply(console,arguments);var a=arguments;var f=function(){add(k==='error'?'#f88':k==='warn'?'#fd6':'#ddd',a)};document.body?f():addEventListener('DOMContentLoaded',f)}});
+addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка: '+e.message+(e.lineno?' (стр. '+e.lineno+')':'')])};document.body?f():addEventListener('DOMContentLoaded',f)});})();</script>"""
+        val head = Regex("(?i)<head[^>]*>").find(html)
+        return if (head != null) html.substring(0, head.range.last + 1) + js + html.substring(head.range.last + 1) else js + html
+    }
+
     private fun loadPreview(target: Doc) {
         val w = ensurePreview()
         val base = (target.ref as? DocRef.Local)?.let { "file://" + File(it.path).parent + "/" }
-        val html = if (target.lang == Lang.MARKDOWN) MarkdownHtml.render(target.text, isNight()) else target.text
+        val html = if (target.lang == Lang.MARKDOWN) MarkdownHtml.render(target.text, isNight()) else withLiveConsole(target.text)
         panelStatus.text = "Просмотр: ${target.name}"
         w.loadDataWithBaseURL(base, html, "text/html", "utf-8", null)
     }

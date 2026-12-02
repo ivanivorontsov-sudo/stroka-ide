@@ -56,7 +56,7 @@ class OnDeviceBuildTest {
         val device = UiDevice.getInstance(inst)
         val packageName = "org.stroka.app.jcalc"
         runCatching { device.executeShellCommand("pm uninstall $packageName") }
-        val install = device.executeShellCommand("pm install -r \"${apk.absolutePath}\"")
+        val install = DeviceInstall.install(apk)
         assertTrue("Generated Java APK did not install: $install", install.contains("Success"))
         try {
             val launch = device.executeShellCommand("am start -n $packageName/.Main")
@@ -92,7 +92,7 @@ class OnDeviceBuildTest {
         val device = UiDevice.getInstance(inst)
         val packageName = ApkPacker.packageName("Калькулятор")
         runCatching { device.executeShellCommand("pm uninstall $packageName") }
-        val install = device.executeShellCommand("pm install -r \"\${apk.absolutePath}\"")
+        val install = DeviceInstall.install(apk)
         assertTrue("Generated Понятный APK did not install: $install", install.contains("Success"))
         try {
             val launch = device.executeShellCommand("am start -n $packageName/.Main")
