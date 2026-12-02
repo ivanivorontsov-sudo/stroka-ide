@@ -29,7 +29,7 @@ object JvmProgram {
     }
 
     private fun pkg(source: String): String =
-        Regex("""(?m)^\s*package\s+([A-Za-z_][\w.]*)""").find(source)?.groupValues?.get(1).orEmpty()
+        Regex("""(?m)^\s*package\s+([\p{L}_][\p{L}\p{N}_.]*)""").find(source)?.groupValues?.get(1).orEmpty()
 
     fun compile(source: String, fileName: String, work: File, assets: BuildAssets, log: (String) -> Unit = {}): Compiled {
         work.deleteRecursively()
@@ -43,13 +43,13 @@ object JvmProgram {
             val body = source.replace(Regex("""\bexitProcess\s*\("""), "__strokaExit(").replace(Regex("""\bSystem\.exit\s*\("""), "__strokaExit(")
             File(dir, "StrokaMain.kt").writeText(body)
             // Своё исключение в пакете программы, чтобы она не зависела от классов Строки
-            File(dir, "StrokaExit.kt").writeText(pkgLine + "\nclass StrokaExitException(val code: Int) : RuntimeException(\"exit \" + code)\nfun __strokaExit(code: Int): Nothing = throw StrokaExitException(code)\n")
+            File(dir, "StrokaExit.kt").writeText(pkgLine + "\nclass StrokaExitException(@JvmField val code: Int) : RuntimeException(\"exit \" + code)\nfun __strokaExit(code: Int): Nothing = throw StrokaExitException(code)\n")
             val stdlib = assets.kotlinStdlib ?: throw BuildException("Для Kotlin не найден kotlin-stdlib.")
             log("Компилирую Kotlin (kotlinc, один файл)")
             KotlinCompile.compile(listOf(File(dir, "StrokaMain.kt"), File(dir, "StrokaExit.kt")), assets.toolchain.androidJar, stdlib, classes)
             main = (if (p.isEmpty()) "" else "$p.") + "StrokaMainKt"
         } else {
-            val cls = Regex("""(?:public\s+)?(?:final\s+)?class\s+([A-Za-z_]\w*)[^{]*\{""").findAll(source)
+            val cls = Regex("""(?:public\s+)?(?:final\s+)?class\s+([\p{L}_$][\p{L}\p{N}_$]*)[^{]*\{""").findAll(source)
                 .map { it.groupValues[1] }.firstOrNull { name ->
                     val i = source.indexOf("class $name"); val j = source.indexOf("class ", i + 6).let { if (it < 0) source.length else it }
                     javaMain.containsMatchIn(source.substring(i, j))
