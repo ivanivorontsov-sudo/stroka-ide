@@ -16,10 +16,16 @@ class MainActivity : Activity() {
             text = "+1"
             setOnClickListener { count++; label.text = "Kotlin из Gradle: $count" }
         }
-        setContentView(LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 48, 48, 48)
             addView(label); addView(button)
-        })
+        }
+        // targetSdk 35: окно рисуется под строкой состояния — сдвигаем содержимое на размер системных панелей.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            v.setPadding(48, 48 + insets.systemWindowInsetTop, 48, 48 + insets.systemWindowInsetBottom)
+            insets
+        }
+        setContentView(root)
     }
 }
