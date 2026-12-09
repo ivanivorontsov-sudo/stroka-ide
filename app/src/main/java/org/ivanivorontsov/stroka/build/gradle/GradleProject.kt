@@ -155,8 +155,10 @@ object GradleProject {
         fun prop(node: GNode?, vararg names: String): String? {
             node ?: return null
             for (st in node.statements()) for (n in names) {
-                val m = Regex("""^${Regex.escape(n)}(?:\s*=\s*|\s*\(\s*|\s+)(.+?)\)?$""").find(st) ?: continue
-                ev.value(m.groupValues[1])?.let { return it }
+                val m = Regex("""^${Regex.escape(n)}(\s*=\s*|\s*\(\s*|\s+)(.+)$""").find(st) ?: continue
+                var v = m.groupValues[2].trim()
+                if (m.groupValues[1].contains('(') && v.endsWith(")")) v = v.dropLast(1)
+                ev.value(v)?.let { return it }
             }
             return null
         }

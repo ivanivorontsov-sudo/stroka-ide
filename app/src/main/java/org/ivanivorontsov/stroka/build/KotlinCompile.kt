@@ -26,7 +26,7 @@ object KotlinCompile {
         if (!kotlinStdlib.isFile) throw BuildException("Не найдена Kotlin стандартная библиотека. Переустановите или обновите Строку.")
         outDir.mkdirs()
 
-        val cp = (listOf(androidJar, kotlinStdlib) + classpath.filter { it.isFile })
+        val cp = (listOf(androidJar, kotlinStdlib) + classpath.filter { it.exists() })
             .distinctBy { it.absolutePath }
             .joinToString(File.pathSeparator) { it.absolutePath }
         val args = arrayListOf(

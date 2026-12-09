@@ -228,17 +228,34 @@ object GradleApkBuilder {
         }
 
         // ---------- компиляция ----------
-        val javaSrc = (allMods.flatMap { it.javaSrcDirs }.flatMap { d -> d.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.toList() } +
-            gen.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }).distinct()
-        val ktSrc = allMods.flatMap { it.javaSrcDirs }.flatMap { d -> d.walkTopDown().filter { it.isFile && (it.name.endsWith(".kt")) }.toList() }.distinct()
+        // Порядок: сгенерированный Java (R, BuildConfig, ViewBinding) → Java пользователя → Kotlin → отложенный Java.
+        // kotlinc на телефоне работает с -no-jdk и не умеет разбирать исходники Java, поэтому Java компилирует ecj,
+        // а Kotlin получает готовые .class в classpath. Взаимные ссылки Java↔Kotlin в обе стороны не поддерживаются.
+        val genSrc = gen.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.toList()
+        val userJava = allMods.flatMap { it.javaSrcDirs }.flatMap { d -> d.walkTopDown().filter { it.isFile && it.name.endsWith(".java") }.toList() }.distinct()
+        val ktSrc = allMods.flatMap { it.javaSrcDirs }.flatMap { d -> d.walkTopDown().filter { it.isFile && it.name.endsWith(".kt") }.toList() }.distinct()
         val cp = compileJars.distinct()
+        if (genSrc.isNotEmpty()) {
+            log("ecj: R, BuildConfig, ViewBinding (${genSrc.size} файлов)")
+            JavaCompile.compile(genSrc, toolchain.androidJar, classes, cp, toolchain.coreLambdaStubs)
+        }
+        var deferredJava = emptyList<File>()
+        if (userJava.isNotEmpty()) {
+            try {
+                log("ecj: ${userJava.size} файлов Java")
+                JavaCompile.compile(userJava, toolchain.androidJar, classes, cp + listOf(classes), toolchain.coreLambdaStubs)
+            } catch (e: BuildException) {
+                if (ktSrc.isEmpty()) throw e
+                log("Java ссылается на Kotlin — соберу Java после Kotlin")
+                deferredJava = userJava
+            }
+        }
         if (ktSrc.isNotEmpty()) {
             log("kotlinc: ${ktSrc.size} файлов Kotlin")
-            KotlinCompile.compile(ktSrc + javaSrc, toolchain.androidJar, stdlib!!, classes, cp)
+            KotlinCompile.compile(ktSrc, toolchain.androidJar, stdlib!!, classes, cp + listOf(classes))
         }
-        if (javaSrc.isNotEmpty()) {
-            log("ecj: ${javaSrc.size} файлов Java (включая R/BuildConfig/ViewBinding)")
-            JavaCompile.compile(javaSrc, toolchain.androidJar, classes, cp + listOf(classes), toolchain.coreLambdaStubs)
+        if (deferredJava.isNotEmpty()) {
+            JavaCompile.compile(deferredJava, toolchain.androidJar, classes, cp + listOf(classes), toolchain.coreLambdaStubs)
         }
         if (classes.walkTopDown().none { it.name.endsWith(".class") }) throw BuildException("Нет исходников Java/Kotlin в src/main/java или src/main/kotlin.")
 
