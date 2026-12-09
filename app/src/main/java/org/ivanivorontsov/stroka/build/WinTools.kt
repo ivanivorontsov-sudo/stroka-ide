@@ -152,7 +152,13 @@ object WinTools {
     fun run(cmd: List<String>, cwd: File, env: Map<String, String> = emptyMap(), timeoutSec: Long = 180): String {
         val pb = ProcessBuilder(cmd).directory(cwd).redirectErrorStream(true)
         if (env.isNotEmpty()) pb.environment().putAll(env)
-        val p = pb.start()
+        val p = try { pb.start() } catch (e: java.io.IOException) {
+            val m = e.message.orEmpty()
+            if (m.contains("error=13") || m.contains("Permission denied", true))
+                throw BuildException("Android не разрешает запускать скачанную программу «${File(cmd.first()).name}» из памяти приложения (защита W^X с Android 10). " +
+                    "На телефоне эту сборку сделать нельзя — используйте GitHub Actions (шаблон в «Шаблоны → GitHub Actions») или компьютер.")
+            throw BuildException("Не удалось запустить «${File(cmd.first()).name}»: $m")
+        }
         val out = StringBuilder()
         val t = Thread { p.inputStream.bufferedReader().forEachLine { out.append(it).append('\n') } }
         t.start()
