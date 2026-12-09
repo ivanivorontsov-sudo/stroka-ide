@@ -182,6 +182,26 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         if (ok) startVoice() else toast(getString(R.string.mic_permission))
     }
 
+    private val gradleFlow = GradleBuildFlow(this,
+        log = { text, err -> appendConsole(text, if (err) Kind.ERR else Kind.INFO) },
+        status = { panelStatus.text = it },
+        showConsole = { showPanel(false) },
+        currentProject = {
+            when (val ref = docs.getOrNull(current)?.ref) {
+                is DocRef.Local -> File(ref.path) to null
+                is DocRef.Saf -> null to ref.treeUri?.let { Uri.parse(it) }
+                else -> null to null
+            }
+        },
+        outputTree = { prefs.buildOutput.takeIf { it.isNotBlank() }?.let { try { Uri.parse(it) } catch (_: Exception) { null } } },
+        onSampleCreated = { dir ->
+            treeAdapter.setRoots(roots(), expandFirst = false)
+            listOf("app/src/main/java", "app/src/main/kotlin").map { File(dir, it) }.firstOrNull { it.isDirectory }
+                ?.walkTopDown()?.firstOrNull { it.isFile && (it.name.endsWith(".kt") || it.name.endsWith(".java")) }
+                ?.let { openRef(DocRef.Local(it.absolutePath)) }
+        }
+    )
+
     private val projectsDir: File by lazy { File(filesDir, "projects").also { it.mkdirs() } }
     private val sessionDir: File by lazy { File(filesDir, "session").also { it.mkdirs() } }
 
@@ -320,6 +340,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 .setItems(arrayOf("Windows (.exe, x86-64)", "Linux (x86-64)")) { _, w -> requestBuild(if (w == 0) "native-windows" else "native-linux") }
                 .setNegativeButton("Отмена", null).show()
             R.id.action_build_folder -> pickBuildFolder()
+            R.id.action_build_gradle -> gradleFlow.start()
             R.id.action_ai -> openAiChat()
             R.id.action_ponyatny_help -> showPonyatnyHelp()
             else -> return false
