@@ -42,7 +42,8 @@ class GradleBuildFlow(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private val sp = act.getSharedPreferences("stroka_gradle", Context.MODE_PRIVATE)
+    // Контекст Activity появляется только после attach(): в инициализаторе поля getSharedPreferences падает с NPE.
+    private val sp by lazy { act.getSharedPreferences("stroka_gradle", Context.MODE_PRIVATE) }
     private var signingPending: ((Uri) -> Unit)? = null
     @Volatile private var busy = false
     private var lastApk: File? = null

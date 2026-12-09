@@ -227,7 +227,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         restoreSession()
         handleIntent(intent)
         setupBack()
-        showLegacyKeyNotice()
+        try { showLegacyKeyNotice() } catch (e: Throwable) { android.util.Log.w("Stroka", "legacy key notice", e) }
     }
 
     /** Один раз после обновления до 1.13: общий ключ подписи заменён личным ключом телефона. */
