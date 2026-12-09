@@ -52,8 +52,17 @@ class GradleOnDeviceBuildTest {
         device.executeShellCommand("monkey -p ${r.applicationId} -c android.intent.category.LAUNCHER 1")
         assertNotNull("Окно ${r.applicationId} не появилось", device.wait(Until.findObject(By.textContains(text)), 20_000))
         if (after != null) {
-            device.findObject(By.text("+1"))?.click()
-            assertNotNull("Кнопка не сработала", device.wait(Until.findObject(By.textContains(after)), 5_000))
+            var ok = false
+            for (attempt in 1..4) {
+                val b = device.wait(Until.findObject(By.text("+1")), 8_000) ?: device.wait(Until.findObject(By.clazz("android.widget.Button")), 2_000)
+                b?.click()
+                if (device.wait(Until.findObject(By.textContains(after)), 4_000) != null) { ok = true; break }
+            }
+            if (!ok) {
+                val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+                File(outDir, "gradle-ui-dump-${r.applicationId}.xml").writeText(dump)
+            }
+            assertTrue("Кнопка не сработала", ok)
         }
         runCatching { device.executeShellCommand("pm uninstall ${r.applicationId}") }
     }
