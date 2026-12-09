@@ -176,11 +176,11 @@ object GradleProject {
                     resValues.add(Triple(it.groupValues[1], it.groupValues[2], ev.value(it.groupValues[3]) ?: ""))
                 }
                 Regex("""manifestPlaceholders\s*(?:\+=|=|\.putAll\(|\[)\s*(.+)$""").find(st)?.let { m ->
-                    Regex("""["']?([\w.]+)["']?\s*(?:to|:|]\s*=)\s*["']([^"']*)["']""").findAll(m.groupValues[1] + (if (st.contains("[\"")) "" else "")).forEach {
+                    Regex("""["']?([\w.]+)["']?\s*(?:to|:|\]\s*=)\s*["']([^"']*)["']""").findAll(m.groupValues[1] + (if (st.contains("[\"")) "" else "")).forEach {
                         placeholders[it.groupValues[1]] = it.groupValues[2]
                     }
                 }
-                Regex("""^manifestPlaceholders\[\s*["']([^"']+)["']\s*]\s*=\s*(.+)$""").find(st)?.let {
+                Regex("""^manifestPlaceholders\[\s*["']([^"']+)["']\s*\]\s*=\s*(.+)$""").find(st)?.let {
                     placeholders[it.groupValues[1]] = ev.value(it.groupValues[2]) ?: ""
                 }
             }
@@ -300,7 +300,7 @@ object GradleProject {
             Regex("""^(?:project\.|rootProject\.)?ext(?:ra)?\.(?:set\(\s*["'])?(\w+)["']?\s*(?:=|,)\s*(.+?)\)?$""").find(h)?.let { m ->
                 ev.value(m.groupValues[2])?.let { vars[m.groupValues[1]] = it }
             }
-            Regex("""^extra\[\s*["'](\w+)["']\s*]\s*=\s*(.+)$""").find(h)?.let { m -> ev.value(m.groupValues[2])?.let { vars[m.groupValues[1]] = it } }
+            Regex("""^extra\[\s*["'](\w+)["']\s*\]\s*=\s*(.+)$""").find(h)?.let { m -> ev.value(m.groupValues[2])?.let { vars[m.groupValues[1]] = it } }
         }
     }
 
@@ -404,7 +404,7 @@ class Eval(private val vars: Map<String, String>, private val catalog: VersionCa
     }
 
     fun interpolate(s: String): String =
-        Regex("""\$\{([^}]+)}|\$([A-Za-z_][\w]*)""").replace(s) { m ->
+        Regex("""\$\{([^}]+)\}|\$([A-Za-z_][\w]*)""").replace(s) { m ->
             val e = m.groupValues[1].ifEmpty { m.groupValues[2] }
             value(e) ?: vars[e] ?: m.value
         }

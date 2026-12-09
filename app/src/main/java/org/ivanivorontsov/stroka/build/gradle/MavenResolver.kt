@@ -311,7 +311,7 @@ class MavenResolver(
         parentEl?.let { props["project.parent.version"] = txt(it, "version") ?: ""; props["parent.version"] = txt(it, "version") ?: "" }
         fun interp(s: String?): String? {
             var t = s ?: return null
-            repeat(5) { t = Regex("""\$\{([^}]+)}""").replace(t) { m -> props[m.groupValues[1]] ?: m.value } }
+            repeat(5) { t = Regex("""\$\{([^}]+)\}""").replace(t) { m -> props[m.groupValues[1]] ?: m.value } }
             return t
         }
         parentProps["$group:$name:$version"] = props
@@ -382,7 +382,7 @@ class MavenResolver(
     companion object {
         fun cleanVersion(v: String): String {
             val t = v.trim()
-            Regex("""^\[([^,\]]+)]$""").find(t)?.let { return it.groupValues[1] }
+            Regex("""^\[([^,\]]+)\]$""").find(t)?.let { return it.groupValues[1] }
             return t
         }
 
