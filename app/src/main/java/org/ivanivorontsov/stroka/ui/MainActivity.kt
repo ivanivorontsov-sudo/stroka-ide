@@ -182,6 +182,8 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         if (ok) startVoice() else toast(getString(R.string.mic_permission))
     }
 
+    private val resourcesUi = ResourcesUi(this, { prefs }) { docs.getOrNull(current) }
+    private var skipResourceCheck = false
     private val gradleFlow = GradleBuildFlow(this,
         log = { text, err -> appendConsole(text, if (err) Kind.ERR else Kind.INFO) },
         status = { panelStatus.text = it },
@@ -341,6 +343,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 .setNegativeButton("Отмена", null).show()
             R.id.action_build_folder -> pickBuildFolder()
             R.id.action_build_gradle -> gradleFlow.start()
+            R.id.action_resources -> resourcesUi.open()
             R.id.action_ai -> openAiChat()
             R.id.action_ponyatny_help -> showPonyatnyHelp()
             else -> return false
@@ -1759,7 +1762,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 files[doc.name] = doc.text
             }
         }
-        return CompileEnv(fileName = d.name, projectFiles = files, projectRoot = root)
+        return CompileEnv(fileName = d.name, projectFiles = files, projectRoot = root, resources = resourcesUi.bundleFor(d))
     }
 
     private fun showAbout() {
@@ -1964,6 +1967,18 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
     private fun performBuild(kind: String) {
         val d = docs.getOrNull(current) ?: run { toast("Откройте файл программы"); return }
         captureEditor(d)
+        if (!skipResourceCheck) {
+            val miss = resourcesUi.missing(d)
+            if (miss.isNotEmpty()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Не хватает ресурсов: ${miss.size}")
+                    .setMessage("Код обращается к файлам, которых нет:\n" + miss.take(8).joinToString("\n") { "• " + it.display } + (if (miss.size > 8) "\n…" else "") + "\n\nБез них программа не покажет эти картинки или звуки.")
+                    .setPositiveButton("Выбрать файлы") { _, _ -> resourcesUi.open() }
+                    .setNegativeButton("Собрать без них") { _, _ -> skipResourceCheck = true; try { performBuild(kind) } finally { skipResourceCheck = false } }
+                    .setNeutralButton("Отмена", null).show()
+                return
+            }
+        }
         if (prefs.autosave) saveAllDirty()
         val setupOk = d.lang == Lang.PONYATNY || d.lang == Lang.C || d.lang == Lang.CPP || d.lang == Lang.GO || d.lang == Lang.JAVA || d.lang == Lang.KOTLIN || d.lang == Lang.PYTHON || d.name.endsWith(".exe", true)
         val allowed = setupOk || d.lang == Lang.JAVASCRIPT || d.lang == Lang.HTML
@@ -2058,6 +2073,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     val out = File(work, safeFileLabel + if (target == "windows") ".exe" else "")
                     val bin = OneFileBuild.buildNative(source, target, assets, out, { msg -> main.post { appendConsole(msg + "\n", Kind.INFO) } }, env)
                     BuildCoordinator.writeToTree(this@MainActivity, tree, bin.name, bin.readBytes())
+                    BuildCoordinator.writeFilesToTree(this@MainActivity, tree, env.resources.files)
                     val ms = (System.nanoTime() - t0) / 1_000_000L
                     main.post {
                         appendConsole("Готово за $ms мс: ${bin.name} (${bin.length()} байт) — программа в машинном коде для " + (if (target == "windows") "Windows x64" else "Linux x86-64 (chmod +x перед запуском)") + ".\n", Kind.INFO)
@@ -2070,6 +2086,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                         main.post { appendConsole(msg + "\n", Kind.INFO) }
                     }, env)
                     val uri = BuildCoordinator.writeToTree(this@MainActivity, tree, exe.name, exe.readBytes())
+                    BuildCoordinator.writeFilesToTree(this@MainActivity, tree, env.resources.files)
                     val ms = (System.nanoTime() - t0) / 1_000_000L
                     main.post {
                         appendConsole("Готово за $ms мс: ${exe.name} (${exe.length()} байт) записан в выбранную папку.\n", Kind.INFO)

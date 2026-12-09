@@ -179,6 +179,21 @@ object BuildCoordinator {
         return uri
     }
 
+    /** Файлы ресурсов рядом с программой: подпапки создаются, существующие файлы заменяются. */
+    fun writeFilesToTree(ctx: Context, tree: Uri, files: Map<String, ByteArray>) {
+        if (files.isEmpty()) return
+        val root = DocumentFile.fromTreeUri(ctx, tree) ?: return
+        for ((path, data) in files) {
+            val parts = path.split('/').filter { it.isNotEmpty() && it != ".." && it != "." }
+            if (parts.isEmpty()) continue
+            var dir = root
+            for (p in parts.dropLast(1)) dir = dir.findFile(p)?.takeIf { it.isDirectory } ?: dir.createDirectory(p) ?: break
+            dir.findFile(parts.last())?.delete()
+            val f = dir.createFile("application/octet-stream", parts.last()) ?: continue
+            ctx.contentResolver.openOutputStream(f.uri, "w")?.use { it.write(data) }
+        }
+    }
+
     fun mimeOpen(ctx: Context, uri: Uri) {
         val i = Intent(Intent.ACTION_VIEW)
         i.setDataAndType(uri, ctx.contentResolver.getType(uri) ?: "*/*")

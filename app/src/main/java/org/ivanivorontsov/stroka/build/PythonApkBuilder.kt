@@ -17,7 +17,8 @@ object PythonApkBuilder {
         log: (String) -> Unit = {},
         versionName: String = "1.0",
         versionCode: Int = 1,
-        iconPng: ByteArray? = null
+        iconPng: ByteArray? = null,
+        resources: org.ivanivorontsov.stroka.res.ResBundle = org.ivanivorontsov.stroka.res.ResBundle.EMPTY
     ): File {
         log("Собираю Python-приложение")
         val runtime = findRuntimeApk(assets)
@@ -56,6 +57,10 @@ object PythonApkBuilder {
         extras["assets/py/stroka.py"] = loadShim(assets, "stroka.py")
         extras["assets/py/stroka_py_app.py"] = bootstrap().toByteArray(Charsets.UTF_8)
         extras["assets/py/FILENAME.txt"] = fileName.toByteArray(Charsets.UTF_8)
+        // Ресурсы кладём рядом с program.py: Main.java распакует их по списку RESOURCES.txt, а программа запускается из этой папки.
+        val resNames = resources.files.keys.filter { !it.contains("..") }
+        for (n in resNames) extras["assets/py/res/$n"] = resources.files.getValue(n)
+        extras["assets/py/RESOURCES.txt"] = resNames.joinToString("\n").toByteArray(Charsets.UTF_8)
         val jars = ArrayList<File>()
         val chaquopyJar = assets.libDir?.let { File(it, "python/chaquopy_java-16.1.0.jar") }
         if (chaquopyJar != null && chaquopyJar.isFile) jars.add(chaquopyJar)
@@ -79,7 +84,8 @@ object PythonApkBuilder {
             extraJars = jars,
             extras = extras,
             extractNativeLibs = true,
-            iconPng = iconPng
+            iconPng = iconPng,
+            resFiles = resources.androidRes
         )
     }
 
@@ -194,6 +200,10 @@ def prepare(activity):
     except OSError:
         pass
     path = os.path.join(py, "program.py")
+    try:
+        os.chdir(py)
+    except OSError:
+        pass
     with open(path, "r", encoding="utf-8-sig") as f:
         src = f.read()
     import stroka

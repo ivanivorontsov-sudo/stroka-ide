@@ -22,7 +22,10 @@ object RealApkBuilder {
         kotlinSources: List<File> = emptyList(),
         kotlinStdlib: File? = null,
         activityClass: String = "Main",
-        iconPng: ByteArray? = null
+        iconPng: ByteArray? = null,
+        /** Файлы в assets/ (путь как в коде) и ресурсы Android в res/ (drawable/x.png, raw/y.mp3). */
+        assetFiles: Map<String, ByteArray> = emptyMap(),
+        resFiles: Map<String, ByteArray> = emptyMap()
     ): File {
         val err = toolchain.check()
         if (err != null) throw BuildException(err)
@@ -59,6 +62,17 @@ object RealApkBuilder {
             mip.mkdirs()
             File(mip, "ic_launcher.png").writeBytes(IconComposer.resizePng(icon, size))
         }
+        for ((name, data) in resFiles) {
+            val f = File(res, name.replace('\\', '/'))
+            if (!f.canonicalPath.startsWith(res.canonicalPath + File.separator)) continue
+            f.parentFile?.mkdirs(); f.writeBytes(data)
+        }
+        for ((name, data) in assetFiles) {
+            val f = File(work, "assets/" + name.replace('\\', '/'))
+            if (!f.canonicalPath.startsWith(File(work, "assets").canonicalPath + File.separator)) continue
+            f.parentFile?.mkdirs(); f.writeBytes(data)
+        }
+        if (resFiles.isNotEmpty() || assetFiles.isNotEmpty()) log("Ресурсы: ${resFiles.size} в res, ${assetFiles.size} в assets")
         val manifest = File(work, "AndroidManifest.xml")
         manifest.writeText(manifestXml(pkg, versionName, versionCode, extractNativeLibs, activityClass), Charsets.UTF_8)
         for ((name, data) in www) {

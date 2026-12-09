@@ -44,11 +44,11 @@ object OneFileBuild {
         val lower = fileName.lowercase()
         return when {
             lower.endsWith(".py") || lower.endsWith(".pyw") ->
-                PythonApkBuilder.build(source, fileName, label, work, assets, outApk, log, versionName, versionCode, iconPng)
+                PythonApkBuilder.build(source, fileName, label, work, assets, outApk, log, versionName, versionCode, iconPng, env.resources)
             lower.endsWith(".java") ->
-                buildJavaApk(source, fileName, label, work, assets, outApk, log, versionName, versionCode, iconPng)
+                buildJavaApk(source, fileName, label, work, assets, outApk, log, versionName, versionCode, iconPng, env.resources)
             lower.endsWith(".kt") ->
-                buildKotlinApk(source, fileName, label, work, assets, outApk, log, versionName, versionCode, iconPng)
+                buildKotlinApk(source, fileName, label, work, assets, outApk, log, versionName, versionCode, iconPng, env.resources)
             lower.endsWith(".kts") ->
                 throw BuildException("Файлы .kts — это Kotlin Script для Gradle/скриптов. Для Android APK используйте .kt с классом Activity.")
             else -> buildWebApk(source, fileName, label, work, assets, outApk, log, env, versionName, versionCode, iconPng)
@@ -82,6 +82,8 @@ object OneFileBuild {
         files["boot.js"] = QjsBoot.windows().toByteArray(Charsets.UTF_8)
         files["program.js"] = js.toByteArray(Charsets.UTF_8)
         files["meta.txt"] = "title=$label\nmode=$mode\n".toByteArray(Charsets.UTF_8)
+        for ((p, d) in env.resources.files) files.putIfAbsent("files/$p", d)
+        if (env.resources.files.isNotEmpty()) log("Ресурсы встроены в EXE: ${env.resources.files.size}")
         return StrokaExe.pack(assets.exeStub, files, outExe)
     }
 
@@ -102,6 +104,8 @@ object OneFileBuild {
         if (assets.setupStub.size < 64) throw BuildException("Нет шаблона установщика Windows в этой сборке Строки.")
         log("Собираю программу для Windows (без JavaScript)")
         val built = WinProgram.build(source, fileName, label, File(work, "win"), assets, log, env, sourceFile)
+        for ((p, d) in env.resources.files) if (!built.files.containsKey(p)) built.files[p] = d
+        if (env.resources.files.isNotEmpty()) log("Ресурсы рядом с программой: ${env.resources.files.size}")
         val icon = options.icon
         if (icon != null) {
             val exe = built.files[built.mainExe]
@@ -159,6 +163,7 @@ object OneFileBuild {
             "program.js" to js.toByteArray(Charsets.UTF_8),
             "main.js" to QjsBoot.linuxMain(mode).toByteArray(Charsets.UTF_8)
         )
+        for ((p, d) in env.resources.files) files.putIfAbsent(p, d)
         val icon = PngIcon.launcher(48)
         return DebPacker.build(label, "1.0", assets.qjsLinuxAmd64, files, icon, outDeb, log)
     }
@@ -189,6 +194,8 @@ object OneFileBuild {
         } else {
             www.putAll(wwwFor(source, js ?: throw BuildException("Нет JavaScript для оболочки."), label, assets))
         }
+        for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
+        if (env.resources.files.isNotEmpty()) log("Ресурсы в assets/www: ${env.resources.files.size}")
         val pkg = ApkPacker.packageName(label)
         val java = assets.mainJava.ifBlank { throw BuildException("Нет шаблона Main.java") }
         return RealApkBuilder.build(
@@ -203,7 +210,8 @@ object OneFileBuild {
             key = assets.userKey,
             outApk = outApk,
             log = log,
-            iconPng = iconPng
+            iconPng = iconPng,
+            resFiles = env.resources.androidRes
         )
     }
 
@@ -217,7 +225,8 @@ object OneFileBuild {
         log: (String) -> Unit = {},
         versionName: String = "1.0",
         versionCode: Int = 1,
-        iconPng: ByteArray? = null
+        iconPng: ByteArray? = null,
+        resources: org.ivanivorontsov.stroka.res.ResBundle = org.ivanivorontsov.stroka.res.ResBundle.EMPTY
     ): File {
         log("Собираю Java-приложение")
         val pkg = packageOf(source) ?: ApkPacker.packageName(label)
@@ -240,7 +249,9 @@ object OneFileBuild {
             outApk = outApk,
             log = log,
             extraJars = jars,
-            iconPng = iconPng
+            iconPng = iconPng,
+            assetFiles = resources.files,
+            resFiles = resources.androidRes
         )
     }
 
@@ -253,8 +264,11 @@ object OneFileBuild {
     }
 
     /** Файлы оболочки (index.html, графика, ядро, программа) — те же, что в APK; для живого запуска в Строке. */
-    fun ponWww(source: String, label: String, assets: BuildAssets, env: CompileEnv = CompileEnv()): Map<String, ByteArray> =
-        wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets)
+    fun ponWww(source: String, label: String, assets: BuildAssets, env: CompileEnv = CompileEnv()): Map<String, ByteArray> {
+        val www = HashMap(wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets))
+        for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
+        return www
+    }
 
     /** «Понятный» → машинный код x86-64: .exe для Windows или исполняемый файл Linux, без Node.js и QuickJS. */
     fun buildNative(source: String, target: String, assets: BuildAssets, out: File, log: (String) -> Unit = {}, env: CompileEnv = CompileEnv()): File {
@@ -278,7 +292,8 @@ object OneFileBuild {
         log: (String) -> Unit = {},
         versionName: String = "1.0",
         versionCode: Int = 1,
-        iconPng: ByteArray? = null
+        iconPng: ByteArray? = null,
+        resources: org.ivanivorontsov.stroka.res.ResBundle = org.ivanivorontsov.stroka.res.ResBundle.EMPTY
     ): File {
         log("Собираю Kotlin/JVM Android-приложение")
         val stdlib = assets.kotlinStdlib
@@ -312,7 +327,9 @@ object OneFileBuild {
             kotlinSources = listOf(kt),
             kotlinStdlib = stdlib,
             activityClass = activityClass,
-            iconPng = iconPng
+            iconPng = iconPng,
+            assetFiles = resources.files,
+            resFiles = resources.androidRes
         )
     }
 

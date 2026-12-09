@@ -36,11 +36,13 @@ class CompileEnv(
     val projectRoot: File? = null,
     val cacheDir: File? = null,
     val allowDownload: Boolean = true,
-    val log: (String) -> Unit = {}
+    val log: (String) -> Unit = {},
+    /** Картинки, модели, звуки и шрифты из «Нужных ресурсов» — попадают во все сборки. */
+    val resources: org.ivanivorontsov.stroka.res.ResBundle = org.ivanivorontsov.stroka.res.ResBundle.EMPTY
 )
 
 fun CompileEnv.withStd(assets: BuildAssets): CompileEnv {
     if (std.isNotEmpty()) return this
     if (assets.stdText.isBlank()) return this
-    return CompileEnv(fileName, StdLibs.parse(assets.stdText), projectFiles, projectRoot, cacheDir ?: assets.cacheDir, allowDownload, log)
+    return CompileEnv(fileName, StdLibs.parse(assets.stdText), projectFiles, projectRoot, cacheDir ?: assets.cacheDir, allowDownload, log, resources)
 }
