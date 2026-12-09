@@ -108,6 +108,20 @@ public class Main extends Activity {
             out.write(data);
             out.close();
         }
+        // Картинки, звуки и прочие файлы из «Нужных ресурсов» Строки.
+        String list;
+        try { list = new String(readAll(getAssets().open("py/RESOURCES.txt")), "UTF-8"); } catch (Exception e) { list = ""; }
+        for (String rel : list.split("\n")) {
+            rel = rel.trim();
+            if (rel.isEmpty() || rel.contains("..")) continue;
+            File f = new File(dir, rel);
+            File parent = f.getParentFile();
+            if (parent != null && !parent.isDirectory()) parent.mkdirs();
+            byte[] data = readAll(getAssets().open("py/res/" + rel));
+            FileOutputStream out = new FileOutputStream(f);
+            out.write(data);
+            out.close();
+        }
     }
 
     private static String js(String s) {

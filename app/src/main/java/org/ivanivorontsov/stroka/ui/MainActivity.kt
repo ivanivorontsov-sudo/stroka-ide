@@ -88,7 +88,6 @@ import org.ivanivorontsov.stroka.build.CompileEnv
 import org.ivanivorontsov.stroka.build.BuildException
 import org.ivanivorontsov.stroka.build.OneFileBuild
 import org.ivanivorontsov.stroka.build.Toolchain
-import org.ivanivorontsov.stroka.build.UserKey
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -183,6 +182,28 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         if (ok) startVoice() else toast(getString(R.string.mic_permission))
     }
 
+    private val resourcesUi = ResourcesUi(this, { prefs }) { docs.getOrNull(current) }
+    private var skipResourceCheck = false
+    private val gradleFlow = GradleBuildFlow(this,
+        log = { text, err -> appendConsole(text, if (err) Kind.ERR else Kind.INFO) },
+        status = { panelStatus.text = it },
+        showConsole = { showPanel(false) },
+        currentProject = {
+            when (val ref = docs.getOrNull(current)?.ref) {
+                is DocRef.Local -> File(ref.path) to null
+                is DocRef.Saf -> null to ref.treeUri?.let { Uri.parse(it) }
+                else -> null to null
+            }
+        },
+        outputTree = { prefs.buildOutput.takeIf { it.isNotBlank() }?.let { try { Uri.parse(it) } catch (_: Exception) { null } } },
+        onSampleCreated = { dir ->
+            treeAdapter.setRoots(roots(), expandFirst = false)
+            listOf("app/src/main/java", "app/src/main/kotlin").map { File(dir, it) }.firstOrNull { it.isDirectory }
+                ?.walkTopDown()?.firstOrNull { it.isFile && (it.name.endsWith(".kt") || it.name.endsWith(".java")) }
+                ?.let { openRef(DocRef.Local(it.absolutePath)) }
+        }
+    )
+
     private val projectsDir: File by lazy { File(filesDir, "projects").also { it.mkdirs() } }
     private val sessionDir: File by lazy { File(filesDir, "session").also { it.mkdirs() } }
 
@@ -206,6 +227,26 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         restoreSession()
         handleIntent(intent)
         setupBack()
+        showLegacyKeyNotice()
+    }
+
+    /** Один раз после обновления до 1.13: общий ключ подписи заменён личным ключом телефона. */
+    private fun showLegacyKeyNotice() {
+        if (!org.ivanivorontsov.stroka.build.DeviceSigningKey.migrateLegacy(this)) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Новый ключ подписи приложений")
+            .setMessage("Раньше Строка подписывала собранные APK общим ключом, который был опубликован вместе с исходниками. " +
+                "Теперь у каждого телефона свой ключ — его создаёт сама Строка, и никто другой не сможет выпустить «обновление» вашего приложения.\n\n" +
+                "Приложения, которые вы уже собрали и установили раньше, нужно один раз пересобрать и переустановить: удалите старую версию " +
+                "(данные приложения при этом пропадут) и установите новую. Дальше обновления будут ставиться поверх.\n\n" +
+                "Сохраните ключ: Настройки → «Экспортировать ключ подписи APK». Без него после переустановки Строки или на другом телефоне обновления не встанут поверх.")
+            .setPositiveButton("Понятно") { _, _ -> org.ivanivorontsov.stroka.build.DeviceSigningKey.legacyNoticeShown(this) }
+            .setNeutralButton("Экспорт ключа…") { _, _ ->
+                org.ivanivorontsov.stroka.build.DeviceSigningKey.legacyNoticeShown(this)
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun bindViews() {
@@ -301,6 +342,8 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 .setItems(arrayOf("Windows (.exe, x86-64)", "Linux (x86-64)")) { _, w -> requestBuild(if (w == 0) "native-windows" else "native-linux") }
                 .setNegativeButton("Отмена", null).show()
             R.id.action_build_folder -> pickBuildFolder()
+            R.id.action_build_gradle -> gradleFlow.start()
+            R.id.action_resources -> resourcesUi.open()
             R.id.action_ai -> openAiChat()
             R.id.action_ponyatny_help -> showPonyatnyHelp()
             else -> return false
@@ -1719,7 +1762,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 files[doc.name] = doc.text
             }
         }
-        return CompileEnv(fileName = d.name, projectFiles = files, projectRoot = root)
+        return CompileEnv(fileName = d.name, projectFiles = files, projectRoot = root, resources = resourcesUi.bundleFor(d))
     }
 
     private fun showAbout() {
@@ -1924,6 +1967,18 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
     private fun performBuild(kind: String) {
         val d = docs.getOrNull(current) ?: run { toast("Откройте файл программы"); return }
         captureEditor(d)
+        if (!skipResourceCheck) {
+            val miss = resourcesUi.missing(d)
+            if (miss.isNotEmpty()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Не хватает ресурсов: ${miss.size}")
+                    .setMessage("Код обращается к файлам, которых нет:\n" + miss.take(8).joinToString("\n") { "• " + it.display } + (if (miss.size > 8) "\n…" else "") + "\n\nБез них программа не покажет эти картинки или звуки.")
+                    .setPositiveButton("Выбрать файлы") { _, _ -> resourcesUi.open() }
+                    .setNegativeButton("Собрать без них") { _, _ -> skipResourceCheck = true; try { performBuild(kind) } finally { skipResourceCheck = false } }
+                    .setNeutralButton("Отмена", null).show()
+                return
+            }
+        }
         if (prefs.autosave) saveAllDirty()
         val setupOk = d.lang == Lang.PONYATNY || d.lang == Lang.C || d.lang == Lang.CPP || d.lang == Lang.GO || d.lang == Lang.JAVA || d.lang == Lang.KOTLIN || d.lang == Lang.PYTHON || d.name.endsWith(".exe", true)
         val allowed = setupOk || d.lang == Lang.JAVASCRIPT || d.lang == Lang.HTML
@@ -2018,6 +2073,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     val out = File(work, safeFileLabel + if (target == "windows") ".exe" else "")
                     val bin = OneFileBuild.buildNative(source, target, assets, out, { msg -> main.post { appendConsole(msg + "\n", Kind.INFO) } }, env)
                     BuildCoordinator.writeToTree(this@MainActivity, tree, bin.name, bin.readBytes())
+                    BuildCoordinator.writeFilesToTree(this@MainActivity, tree, env.resources.files)
                     val ms = (System.nanoTime() - t0) / 1_000_000L
                     main.post {
                         appendConsole("Готово за $ms мс: ${bin.name} (${bin.length()} байт) — программа в машинном коде для " + (if (target == "windows") "Windows x64" else "Linux x86-64 (chmod +x перед запуском)") + ".\n", Kind.INFO)
@@ -2030,6 +2086,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                         main.post { appendConsole(msg + "\n", Kind.INFO) }
                     }, env)
                     val uri = BuildCoordinator.writeToTree(this@MainActivity, tree, exe.name, exe.readBytes())
+                    BuildCoordinator.writeFilesToTree(this@MainActivity, tree, env.resources.files)
                     val ms = (System.nanoTime() - t0) / 1_000_000L
                     main.post {
                         appendConsole("Готово за $ms мс: ${exe.name} (${exe.length()} байт) записан в выбранную папку.\n", Kind.INFO)

@@ -51,6 +51,8 @@
     <string name="build_native">Нативная сборка (.exe / Linux)</string>
     <string name="build_setup">Установщик Windows (без JavaScript)</string>
     <string name="build_folder">Папка для готовых файлов</string>
+    <string name="resources_needed">Нужные ресурсы (картинки, 3D, звуки)…</string>
+    <string name="build_gradle">Собрать APK из Gradle-проекта…</string>
     <string name="ai_chat">Чат с ИИ</string>
     <string name="ponyatny_help">Синтаксис языка «Понятный»</string>
     <string name="self_tutor">Тренажёр программирования</string>

@@ -52,3 +52,18 @@ Kotlin/JVM на Android (добавлено в ветке расширения I
 Совместимость компилятора Java на Android
 - Минимальная заглушка javax.lang.model.SourceVersion (без Runtime.Version) собирается в jar
   и встраивается в Строку, чтобы ECJ мог загрузиться на ART, где нет модуля java.compiler.
+
+Сборка APK из проекта Gradle (Строка 1.13)
+- Свой код Строки (MIT): разбор build.gradle / build.gradle.kts / libs.versions.toml, разрешение зависимостей Maven
+  (POM, BOM, Gradle Module Metadata), слияние манифестов, генерация BuildConfig и ViewBinding.
+- Используемые инструменты: aapt2 и zipalign (AOSP, Apache-2.0), D8 из R8 (BSD-3-Clause), apksig (Apache-2.0),
+  Eclipse ECJ 3.18 (EPL-2.0), kotlinc-android 2.4 (Apache-2.0), android.jar (Apache-2.0).
+- Идеи (без копирования кода, т. к. лицензия GPL-3.0 несовместима с MIT): Cosmic IDE и его DependencyResolver,
+  AndroidIDE / Code on the Go, Sketchware Pro (порядок aapt2 → javac/kotlinc → d8, кэш AAR, Maven-резолвер).
+- Библиотеки AndroidX / Material / Kotlin, которые скачиваются для вашего проекта из Google Maven и Maven Central,
+  распространяются по своим лицензиям (в основном Apache-2.0) и попадают только в собранное вами приложение.
+
+Конструктор ресурсов (Строка 1.13)
+- Свой код (MIT): поиск обращений к ресурсам, хранилище, превью OBJ/STL/glTF/GLB, мини-разбор JSON.
+- Интерфейс по мотивам Android Studio Resource Manager, Godot FileSystem dock, Unity Project window и Material 3
+  (только идеи интерфейса, код не заимствован). Форматы: glTF 2.0 (спецификация Khronos, открытая), Wavefront OBJ, STL.
