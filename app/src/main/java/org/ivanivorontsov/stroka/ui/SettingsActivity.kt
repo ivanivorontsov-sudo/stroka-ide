@@ -11,7 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import org.ivanivorontsov.stroka.build.BuildCoordinator
-import org.ivanivorontsov.stroka.build.UserKey
+import org.ivanivorontsov.stroka.build.DeviceSigningKey
 import java.io.File
 import java.security.KeyStore
 import androidx.core.view.ViewCompat
@@ -47,13 +47,16 @@ class SettingsActivity : AppCompatActivity() {
 
     class Fragment : PreferenceFragmentCompat() {
         private var downloading: Thread? = null
+        private var exportPassword: CharArray? = null
         private val exportKey = registerForActivityResult(ActivityResultContracts.CreateDocument("application/x-pkcs12")) { uri ->
-            if (uri != null) {
+            val pass = exportPassword
+            exportPassword = null
+            if (uri != null && pass != null) {
                 try {
-                    val source = File(requireContext().filesDir, "toolchain/user-apps.p12")
-                    requireContext().contentResolver.openOutputStream(uri, "w")?.use { out -> source.inputStream().use { it.copyTo(out) } }
+                    val data = DeviceSigningKey.export(requireContext(), pass)
+                    requireContext().contentResolver.openOutputStream(uri, "w")?.use { it.write(data) }
                         ?: throw IllegalStateException("Не удалось открыть файл назначения")
-                    Toast.makeText(requireContext(), "Ключ подписи экспортирован. Пароль: stroka-user", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(), "Ключ подписи экспортирован. Храните файл и пароль в надёжном месте.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     Toast.makeText(requireContext(), "Ошибка экспорта: ${e.message}", Toast.LENGTH_LONG).show()
                 }
@@ -94,58 +97,52 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("signing_key_import")?.setOnPreferenceClickListener { importKey.launch(arrayOf("application/x-pkcs12", "application/octet-stream", "*/*")); true }
         }
 
-        private fun signingKeyFile(): File = File(requireContext().filesDir, "toolchain/user-apps.p12")
+        private fun passwordField(hintText: String) = EditText(requireContext()).apply {
+            hint = hintText
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
 
         private fun exportSigningKey() {
-            try {
-                BuildCoordinator.prepare(requireContext())
-                MaterialAlertDialogBuilder(requireContext())
-                    .setTitle("Экспорт ключа подписи")
-                    .setMessage("Экспортируется закрытый ключ PKCS#12. Он позволяет подписывать приложения и выпускать обновления с той же подписью. Не отправляйте файл другим людям и не кладите его в Git. Пароль текущего встроенного хранилища: stroka-user.")
-                    .setPositiveButton("Экспортировать") { _, _ -> exportKey.launch("stroka-user-apps.p12") }
-                    .setNegativeButton("Отмена", null).show()
-            } catch (e: Exception) { Toast.makeText(requireContext(), "Ключ не найден: ${e.message}", Toast.LENGTH_LONG).show() }
+            val ctx = requireContext()
+            val fp = try { DeviceSigningKey.getOrCreate(ctx).sha256 } catch (e: Exception) {
+                Toast.makeText(ctx, "Ключ недоступен: ${e.message}", Toast.LENGTH_LONG).show(); return
+            }
+            val box = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 8, 48, 0) }
+            val p1 = passwordField("Новый пароль файла (не короче 8)")
+            val p2 = passwordField("Повторите пароль")
+            box.addView(p1); box.addView(p2)
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Экспорт ключа подписи")
+                .setMessage("Это личный ключ этого телефона (SHA-256 сертификата: ${fp.take(23)}…).\n\n" +
+                    "Сохраните его: без этого файла на новом телефоне или после переустановки Строки обновления ваших приложений " +
+                    "не встанут поверх уже установленных — придётся удалять их вместе с данными.\n\n" +
+                    "Файл позволяет подписывать приложения от вашего имени: не отправляйте его другим и не кладите в Git.")
+                .setView(box)
+                .setPositiveButton("Сохранить файл…") { _, _ ->
+                    val a = p1.text.toString(); val b = p2.text.toString()
+                    when {
+                        a.length < 8 -> Toast.makeText(ctx, "Пароль слишком короткий", Toast.LENGTH_LONG).show()
+                        a != b -> Toast.makeText(ctx, "Пароли не совпадают", Toast.LENGTH_LONG).show()
+                        else -> { exportPassword = a.toCharArray(); exportKey.launch("stroka-signing-key.p12") }
+                    }
+                }
+                .setNegativeButton("Отмена", null).show()
         }
 
         private fun askSigningKeyPassword(uri: android.net.Uri) {
-            val password = EditText(requireContext()).apply {
-                hint = "Пароль PKCS#12"
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                setSingleLine(true)
-            }
+            val password = passwordField("Пароль файла ключа")
             MaterialAlertDialogBuilder(requireContext()).setTitle("Импорт ключа подписи")
-                .setMessage("Импорт заменит ключ, которым Строка подписывает новые APK. Приложения, собранные прежним ключом, нельзя будет обновить APK с новой подписью.")
+                .setMessage("Импорт заменит ключ, которым Строка подписывает новые APK (PKCS#12: .p12/.pfx). " +
+                    "Приложения, собранные прежним ключом, не обновятся APK с новой подписью. Прежний ключ сохранится резервной копией внутри Строки.")
                 .setView(password)
                 .setPositiveButton("Проверить и импортировать") { _, _ ->
                     try {
                         val ctx = requireContext()
-                        val incoming = File(ctx.cacheDir, "signing-import.p12")
-                        ctx.contentResolver.openInputStream(uri)?.use { input -> incoming.outputStream().use { input.copyTo(it) } }
+                        val data = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                             ?: throw IllegalStateException("Не удалось прочитать выбранный файл")
-                        val supplied = password.text.toString().toCharArray()
-                        val sourceStore = KeyStore.getInstance("PKCS12")
-                        incoming.inputStream().use { sourceStore.load(it, supplied) }
-                        val alias = sourceStore.aliases().toList().firstOrNull { sourceStore.isKeyEntry(it) }
-                            ?: throw IllegalStateException("В PKCS#12 нет закрытого ключа")
-                        val privateKey = sourceStore.getKey(alias, supplied) ?: throw IllegalStateException("Не удалось прочитать закрытый ключ")
-                        val chain = sourceStore.getCertificateChain(alias) ?: throw IllegalStateException("Не найдена цепочка сертификатов")
-                        val normalized = KeyStore.getInstance("PKCS12")
-                        normalized.load(null, UserKey.DEFAULT_PASSWORD.toCharArray())
-                        normalized.setKeyEntry(UserKey.DEFAULT_ALIAS, privateKey, UserKey.DEFAULT_PASSWORD.toCharArray(), chain)
-                        val target = signingKeyFile()
-                        target.parentFile?.mkdirs()
-                        val temp = File(target.parentFile, target.name + ".new")
-                        temp.outputStream().use { normalized.store(it, UserKey.DEFAULT_PASSWORD.toCharArray()) }
-                        UserKey.load(temp)
-                        val backup = File(target.parentFile, target.name + ".backup")
-                        if (target.exists()) target.copyTo(backup, overwrite = true)
-                        if (target.exists() && !target.delete()) throw IllegalStateException("Не удалось заменить старый ключ")
-                        if (!temp.renameTo(target)) {
-                            if (backup.exists()) backup.copyTo(target, overwrite = true)
-                            throw IllegalStateException("Не удалось установить новый ключ")
-                        }
-                        incoming.delete()
-                        Toast.makeText(ctx, "Ключ импортирован. Резервная копия старого ключа сохранена внутри приложения.", Toast.LENGTH_LONG).show()
+                        val k = DeviceSigningKey.import(ctx, data, password.text.toString().toCharArray())
+                        Toast.makeText(ctx, "Ключ импортирован (SHA-256 ${k.sha256.take(23)}…).", Toast.LENGTH_LONG).show()
                     } catch (e: Exception) { Toast.makeText(requireContext(), "Импорт не выполнен: ${e.message}", Toast.LENGTH_LONG).show() }
                 }.setNegativeButton("Отмена", null).show()
         }

@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'com.example.hellojava'
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.example.hellojava"
+        minSdk 24
+        targetSdk 35
+        versionCode 3
+        versionName "1.2"
+        buildConfigField "String", "GREETING", "\"Привет из Gradle\""
+    }
+    buildFeatures { buildConfig true }
+}
+
+dependencies {
+    // без зависимостей: только android.jar
+}

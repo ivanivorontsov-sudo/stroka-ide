@@ -73,8 +73,6 @@ object BuildCoordinator {
             )
         val err = tc.check()
         if (err != null) throw BuildException(err)
-        val keyFile = File(store, "user-apps.p12")
-        if (!keyFile.isFile) keyFile.writeBytes(assetBytes(ctx, "templates/user-apps.p12"))
         val runtime = linkedMapOf(
             "index.html" to assetBytes(ctx, "runtime/index.html"),
             "runtime.js" to assetBytes(ctx, "runtime/runtime.js"),
@@ -87,7 +85,7 @@ object BuildCoordinator {
             yadroText = yadroJs(ctx),
             runtime = runtime,
             mainJava = assetText(ctx, "toolchain/Main.java"),
-            userKey = UserKey.load(keyFile),
+            userKey = DeviceSigningKey.getOrCreate(ctx),
             exeStub = assetBytes(ctx, "templates/stroka-qjs-stub.exe"),
             toolchain = tc,
             stdText = try { assetText(ctx, "ponyatny/std.js") } catch (_: Exception) { "" },
@@ -105,6 +103,9 @@ object BuildCoordinator {
         )
     }
 
+    /** Для тестов на компьютере: временный ключ, создаётся один раз за запуск. */
+    val testKey: UserKey by lazy { UserKey.generate("Stroka test") }
+
     fun fromProject(root: File): BuildAssets {
         val tc = Toolchain.fromProject(root)
             ?: throw BuildException("Не найден набор сборки (aapt2, zipalign, android.jar).")
@@ -112,7 +113,7 @@ object BuildCoordinator {
         if (err != null) throw BuildException(err)
         val yadro = File(root, "app/src/main/assets/ponyatny/yadro.js")
         val runtimeDir = File(root, "app/src/main/assets/runtime")
-        val key = UserKey.load(File(root, "app/src/main/assets/templates/user-apps.p12"))
+        val key = testKey
         val stub = File(root, "app/src/main/assets/templates/stroka-qjs-stub.exe")
         return BuildAssets(
             yadroText = yadro.readText(Charsets.UTF_8),

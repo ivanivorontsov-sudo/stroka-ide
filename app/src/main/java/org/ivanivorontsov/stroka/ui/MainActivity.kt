@@ -88,7 +88,6 @@ import org.ivanivorontsov.stroka.build.CompileEnv
 import org.ivanivorontsov.stroka.build.BuildException
 import org.ivanivorontsov.stroka.build.OneFileBuild
 import org.ivanivorontsov.stroka.build.Toolchain
-import org.ivanivorontsov.stroka.build.UserKey
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -206,6 +205,26 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         restoreSession()
         handleIntent(intent)
         setupBack()
+        showLegacyKeyNotice()
+    }
+
+    /** Один раз после обновления до 1.13: общий ключ подписи заменён личным ключом телефона. */
+    private fun showLegacyKeyNotice() {
+        if (!org.ivanivorontsov.stroka.build.DeviceSigningKey.migrateLegacy(this)) return
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Новый ключ подписи приложений")
+            .setMessage("Раньше Строка подписывала собранные APK общим ключом, который был опубликован вместе с исходниками. " +
+                "Теперь у каждого телефона свой ключ — его создаёт сама Строка, и никто другой не сможет выпустить «обновление» вашего приложения.\n\n" +
+                "Приложения, которые вы уже собрали и установили раньше, нужно один раз пересобрать и переустановить: удалите старую версию " +
+                "(данные приложения при этом пропадут) и установите новую. Дальше обновления будут ставиться поверх.\n\n" +
+                "Сохраните ключ: Настройки → «Экспортировать ключ подписи APK». Без него после переустановки Строки или на другом телефоне обновления не встанут поверх.")
+            .setPositiveButton("Понятно") { _, _ -> org.ivanivorontsov.stroka.build.DeviceSigningKey.legacyNoticeShown(this) }
+            .setNeutralButton("Экспорт ключа…") { _, _ ->
+                org.ivanivorontsov.stroka.build.DeviceSigningKey.legacyNoticeShown(this)
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun bindViews() {
