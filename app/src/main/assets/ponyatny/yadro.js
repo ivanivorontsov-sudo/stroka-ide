@@ -1343,6 +1343,8 @@
     "каждый_кадр": [1, 1], "клавиша": [1, 1], "мышь": [0, 0], "при_клике": [1, 1], "при_клавише": [1, 1], "стоп_игра": [0, 0],
     "кнопка": [2, 2], "надпись": [0, 1], "поле_ввода": [0, 1], "значение_поля": [1, 1], "задай_текст": [2, 2], "пищи": [0, 2],
     "ширина_экрана": [0, 0], "высота_экрана": [0, 0], "пересекаются": [8, 8],
+    "запомни": [2, 2], "вспомни": [1, 1], "забудь": [1, 1], "список_памяти": [0, 0],
+    "в_кэш": [2, 3], "из_кэша": [1, 1], "очисти_кэш": [0, 0],
     "уведомление": [1, 1], "вибрация": [0, 1], "открой_ссылку": [1, 1],
     "скопируй_в_буфер": [1, 1], "прочитай_буфер": [0, 0],
     "информация_устройства": [0, 0], "заряд_батареи": [0, 0],
@@ -2889,6 +2891,78 @@
       "сеть_доступна": () => systemCall("networkAvailable"),
       "открой_настройки": () => systemCall("openSettings"),
     });
+    const jsonable = (v) => {
+      if (v instanceof Map) { const o = {}; for (const [k, x] of v) o[String(k)] = jsonable(x); return o; }
+      if (v instanceof Set) return [...v].map(jsonable);
+      if (Array.isArray(v)) return v.map(jsonable);
+      if (typeof v === "number" || typeof v === "string" || typeof v === "boolean" || v === null) return v;
+      return null;
+    };
+    const fromStored = (s) => {
+      if (s === null || s === undefined || s === "") return null;
+      try {
+        const back = (x) => {
+          if (Array.isArray(x)) return x.map(back);
+          if (x && typeof x === "object") { const m = new Map(); for (const k of Object.keys(x)) m.set(k, back(x[k])); return m; }
+          return x;
+        };
+        return back(JSON.parse(String(s)));
+      } catch (e) { return String(s); }
+    };
+    const bridge = () => (io.system && typeof io.system.memoryPut === "function") ? io.system : null;
+    const ram = () => {
+      const g = typeof globalThis !== "undefined" ? globalThis : (typeof window !== "undefined" ? window : {});
+      if (!g.__strokaMemory) g.__strokaMemory = {};
+      if (!g.__strokaCache) g.__strokaCache = {};
+      return g;
+    };
+    R.b["запомни"] = (k, v) => {
+      const key = needStr(k, "ключ памяти");
+      const payload = JSON.stringify(jsonable(v));
+      const api = bridge();
+      if (api) api.memoryPut(key, payload); else ram().__strokaMemory[key] = payload;
+      return null;
+    };
+    R.b["вспомни"] = (k) => {
+      const key = needStr(k, "ключ памяти");
+      const api = bridge();
+      return fromStored(api ? api.memoryGet(key) : ram().__strokaMemory[key]);
+    };
+    R.b["забудь"] = (k) => {
+      const key = needStr(k, "ключ памяти");
+      const api = bridge();
+      if (api) api.memoryRemove(key); else delete ram().__strokaMemory[key];
+      return null;
+    };
+    R.b["список_памяти"] = () => {
+      const api = bridge();
+      if (api && typeof api.memoryKeys === "function") return fromStored(api.memoryKeys()) || [];
+      return Object.keys(ram().__strokaMemory);
+    };
+    R.b["в_кэш"] = (k, v, sec) => {
+      const key = needStr(k, "ключ кэша");
+      const ttl = sec === undefined ? 0 : needNum(sec, "секунды кэша");
+      const payload = JSON.stringify(jsonable(v));
+      const api = bridge();
+      if (api && typeof api.cachePut === "function") api.cachePut(key, payload, ttl);
+      else ram().__strokaCache[key] = { v: payload, exp: ttl > 0 ? Date.now() + ttl * 1000 : 0 };
+      return null;
+    };
+    R.b["из_кэша"] = (k) => {
+      const key = needStr(k, "ключ кэша");
+      const api = bridge();
+      if (api && typeof api.cacheGet === "function") return fromStored(api.cacheGet(key));
+      const e = ram().__strokaCache[key];
+      if (!e) return null;
+      if (e.exp && Date.now() > e.exp) { delete ram().__strokaCache[key]; return null; }
+      return fromStored(e.v);
+    };
+    R.b["очисти_кэш"] = () => {
+      const api = bridge();
+      if (api && typeof api.cacheClear === "function") api.cacheClear();
+      else ram().__strokaCache = {};
+      return null;
+    };
     const systemCall = (name, ...args) => {
       const api = io.system;
       if (!api || typeof api[name] !== "function") fail("Системный вызов «" + name + "» доступен только в Android-приложении или при запуске из Строки.");

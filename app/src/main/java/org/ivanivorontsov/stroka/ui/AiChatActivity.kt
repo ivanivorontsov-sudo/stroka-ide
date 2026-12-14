@@ -23,11 +23,15 @@ import org.ivanivorontsov.stroka.R
 import org.ivanivorontsov.stroka.ai.AiChatStore
 import org.ivanivorontsov.stroka.ai.AiChatThread
 import org.ivanivorontsov.stroka.ai.AiClient
+import org.ivanivorontsov.stroka.ai.AiException
 import org.ivanivorontsov.stroka.ai.AiMessage
 import org.ivanivorontsov.stroka.ai.AiPatchEngine
 import org.ivanivorontsov.stroka.ai.AiPatchPlan
 import org.ivanivorontsov.stroka.ai.AiWebChat
 import org.ivanivorontsov.stroka.ai.AiChatProvider
+import org.ivanivorontsov.stroka.ai.GitHubBridge
+import org.ivanivorontsov.stroka.git.GitHubApi
+import org.ivanivorontsov.stroka.git.GitOps
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -73,6 +77,7 @@ class AiChatActivity : AppCompatActivity() {
                 R.id.aiNewThread -> { newThread(); true }
                 R.id.aiChooseThread -> { chooseThread(); true }
                 R.id.aiLoginMenu -> { openBrowserForLogin(); true }
+                R.id.aiGitHub -> { explainGitHub(); true }
                 R.id.aiSettings -> {
                     startActivity(android.content.Intent(this, SettingsActivity::class.java))
                     true
@@ -406,9 +411,17 @@ class AiChatActivity : AppCompatActivity() {
                 } else {
                     val prefs = Prefs(this)
                     val key = SecureStore(this).get("ai_key").orEmpty()
+                    attachGitHubIfAsked(text)
                     val messages = ArrayList<AiMessage>()
                     messages += thread.messages
-                    AiClient.chatStructured(prefs.aiBase, prefs.aiModel, key, messages)
+                    try {
+                        AiClient.chatStructured(prefs.aiBase, prefs.aiModel, key, messages)
+                    } catch (e: AiException) {
+                        val why = e.message.orEmpty()
+                        if (why.contains("JSON") || why.contains("response_format") || why.contains("HTTP 400"))
+                            AiClient.chat(prefs.aiBase, prefs.aiModel, key, messages)
+                        else throw e
+                    }
                 }
                 val plan = AiPatchEngine.parseOrText(raw)
                 main.post {
@@ -442,6 +455,56 @@ class AiChatActivity : AppCompatActivity() {
                     append("Ошибка: ${e.message}\n\n")
                     Toast.makeText(this, e.message, Toast.LENGTH_LONG).show()
                     scrollDown()
+                }
+            }
+        }
+    }
+
+    private fun wantsGitHub(text: String) =
+        Regex("github|гитхаб|actions|pull request|пул.?реквест", RegexOption.IGNORE_CASE).containsMatchIn(text)
+
+    /** Дописывает снимок репозитория в переписку. Токен в текст не входит. */
+    private fun attachGitHubIfAsked(text: String) {
+        if (!wantsGitHub(text)) return
+        val snap = try { githubSnapshot() } catch (e: Exception) { "GitHub: ${e.message}" }
+        if (snap.isNotBlank()) thread.messages += AiMessage("user", "СОСТОЯНИЕ GITHUB (Строка скачала сама, токен модели не передавался):\n$snap")
+    }
+
+    private fun githubSnapshot(): String {
+        val token = SecureStore(this).get("github_token").orEmpty()
+        if (token.isBlank()) return "Токен GitHub не сохранён (Настройки → Git и GitHub). У модели нет своего доступа к GitHub: без токена Строка не может скачать сборки и pull request."
+        if (projectRoot.isBlank()) return "Откройте файл из склонированного репозитория — тогда Строка поймёт, какой это GitHub."
+        val remote = GitOps { }.remoteUrl(File(projectRoot))
+        val repo = GitHubApi.repoFromRemote(remote) ?: return "Адрес origin не с github.com (${remote ?: "удалённого адреса нет"})."
+        return GitHubBridge.load(GitHubApi(token), repo)
+    }
+
+    private fun explainGitHub() {
+        setBusy(true)
+        append("Смотрю GitHub…\n")
+        io.execute {
+            try {
+                val snap = githubSnapshot()
+                val prefs = Prefs(this)
+                val key = SecureStore(this).get("ai_key").orEmpty()
+                val answer = if (key.isBlank())
+                    "Ключ API нейросети не задан, поэтому модель ничего не объяснит. Снимок репозитория Строка уже получила сама."
+                else AiClient.chat(
+                    prefs.aiBase, prefs.aiModel, key,
+                    listOf(
+                        AiMessage("system", "Ты помогаешь в мобильной IDE «Строка». Объясни состояние GitHub по-русски: что упало и что сделать. Токена у тебя нет, просить его нельзя."),
+                        AiMessage("user", snap)
+                    )
+                )
+                main.post {
+                    append("GitHub:\n$snap\n\n$answer\n\n")
+                    setBusy(false)
+                    scrollDown()
+                }
+            } catch (e: Exception) {
+                main.post {
+                    append("Ошибка: ${e.message}\n\n")
+                    setBusy(false)
                 }
             }
         }

@@ -88,6 +88,7 @@ import org.ivanivorontsov.stroka.build.CompileEnv
 import org.ivanivorontsov.stroka.build.BuildException
 import org.ivanivorontsov.stroka.build.OneFileBuild
 import org.ivanivorontsov.stroka.build.Toolchain
+import org.ivanivorontsov.stroka.build.ToPonyatny
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -167,6 +168,21 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             }
         }
         iconOptionsKind = null
+    }
+    private val openDecompile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        io.execute {
+            try {
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                } ?: "программа"
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@execute
+                val pon = ToPonyatny.convert(name, bytes)
+                main.post { openGeneratedPon(name, pon) }
+            } catch (e: Exception) {
+                main.post { toast(e.message ?: "Не удалось разобрать файл") }
+            }
+        }
     }
     private val openBuildFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -321,6 +337,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             R.id.action_run -> runCurrent()
             R.id.action_save -> saveCurrent(silent = false)
             R.id.action_find -> showFind(null)
+            R.id.action_find_project -> findInProject()
             R.id.action_goto -> askGoToLine()
             R.id.action_new_file -> askNewFile(null)
             R.id.action_template -> askTemplate()
@@ -338,6 +355,8 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             R.id.action_build_apk -> requestBuild("apk")
             R.id.action_build_exe -> requestBuild("exe")
             R.id.action_build_setup -> requestBuild("setup")
+            R.id.action_build_deb -> requestBuild("deb")
+            R.id.action_decompile -> askDecompile()
             R.id.action_build_native -> MaterialAlertDialogBuilder(this).setTitle("Нативная сборка «Понятного»")
                 .setItems(arrayOf("Windows (.exe, x86-64)", "Linux (x86-64)")) { _, w -> requestBuild(if (w == 0) "native-windows" else "native-linux") }
                 .setNegativeButton("Отмена", null).show()
@@ -1432,6 +1451,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         val items = ArrayList<Pair<String, () -> Unit>>()
         if (repo != null) {
             items.add("Статус (${repo.name})" to { gitTask("status") { git.status(repo) } })
+            items.add("Что изменилось" to { gitTask("diff") { git.diffSummary(repo) } })
             items.add("Получить (pull)" to { gitTask("pull") { git.pull(repo, creds()) } })
             items.add("Коммит всех изменений…" to { askCommit(repo, push = false) })
             items.add("Коммит и отправить (push)…" to { askCommit(repo, push = true) })
@@ -1767,7 +1787,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
 
     private fun showAbout() {
         MaterialAlertDialogBuilder(this).setTitle("Строка ${BuildConfig.VERSION_NAME}")
-            .setMessage("Редактор кода для телефона, версия " + BuildConfig.VERSION_NAME + ".\n\nЗапуск: Python 3.12 (включая программы с tkinter в панели «Просмотр»), JavaScript, язык «Понятный».\nСборка APK на телефоне: «Понятный», Java, JavaScript, HTML и Python (среда Chaquopy, лицензия MIT, из Строки). EXE — «Понятный» и JavaScript через QuickJS.\nСтандартные библиотеки «Понятного» и часть Java/JS-библиотек встроены; список лицензий — в настройках.\nГолос: Google SpeechRecognizer и офлайн Vosk.\nGit: JGit, токен хранится в Android Keystore.\n\nВесь новый код этой версии написан с помощью ИИ.\niPhone не поддерживается: по правилам Apple на нём нельзя собрать и установить APK.\n\nПроекты лежат в памяти приложения. Чтобы работать с папкой на телефоне, нажмите «Папка…» в панели файлов.")
+            .setMessage("Редактор кода для телефона, версия " + BuildConfig.VERSION_NAME + ".\n\nЗапуск: Python 3.12 (включая программы с tkinter в панели «Просмотр»), JavaScript, язык «Понятный».\nСборка APK на телефоне: «Понятный», Java, JavaScript, HTML и Python (среда Chaquopy, лицензия MIT, из Строки). EXE — «Понятный» и JavaScript через QuickJS, Kotlin и Java с main (на компьютере нужна Java 17+). Пакет .deb — для Linux.\nСтандартные библиотеки «Понятного» и часть Java/JS-библиотек встроены; список лицензий — в настройках.\nГолос: Google SpeechRecognizer и офлайн Vosk.\nGit: JGit, токен хранится в Android Keystore.\n\nВесь новый код этой версии написан с помощью ИИ.\niPhone не поддерживается: по правилам Apple на нём нельзя собрать и установить APK.\n\nПроекты лежат в памяти приложения. Чтобы работать с папкой на телефоне, нажмите «Папка…» в панели файлов.")
             .setPositiveButton("ОК", null).show()
     }
 
@@ -1982,17 +2002,17 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         if (prefs.autosave) saveAllDirty()
         val setupOk = d.lang == Lang.PONYATNY || d.lang == Lang.C || d.lang == Lang.CPP || d.lang == Lang.GO || d.lang == Lang.JAVA || d.lang == Lang.KOTLIN || d.lang == Lang.PYTHON || d.name.endsWith(".exe", true)
         val allowed = setupOk || d.lang == Lang.JAVASCRIPT || d.lang == Lang.HTML
-        if (!allowed) {
+        if (kind != "deb" && !allowed) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Сборка")
-                .setMessage("На телефоне собираются APK из «Понятного», Java, Kotlin, Python, JavaScript и HTML. Установщик Windows (без JS) — из «Понятного», C/C++, Go, Java/Kotlin, Python или готового .exe.")
+                .setMessage("На телефоне собираются APK из «Понятного», Java, Kotlin, Python, JavaScript и HTML. EXE и установщик Windows — из «Понятного», JavaScript (EXE), Kotlin и Java (нужна Java на компьютере), а установщик ещё из C/C++, Go, Python или готового .exe. Пакет .deb — из тех же языков плюс HTML и shell.")
                 .setPositiveButton("ОК", null).show()
             return
         }
         if (kind == "setup" && !setupOk) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Установщик Windows")
-                .setMessage("Установщик без JavaScript собирается из программы на «Понятном» (машинный код), C/C++, Go, Java/Kotlin, Python или из готового .exe. Для JavaScript используйте «Собрать EXE» (QuickJS).")
+                .setMessage("Установщик без JavaScript собирается из программы на «Понятном» (машинный код), Kotlin и Java (на компьютере нужна Java 17+), C/C++, Go, Python или из готового .exe. Для JavaScript используйте «Собрать EXE» (QuickJS).")
                 .setPositiveButton("ОК", null).show()
             return
         }
@@ -2002,10 +2022,10 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 .setPositiveButton("ОК", null).show()
             return
         }
-        if (kind == "exe" && d.lang != Lang.PONYATNY && d.lang != Lang.JAVASCRIPT) {
+        if (kind == "exe" && d.lang != Lang.PONYATNY && d.lang != Lang.JAVASCRIPT && d.lang != Lang.KOTLIN && d.lang != Lang.JAVA) {
             MaterialAlertDialogBuilder(this)
                 .setTitle("Сборка EXE")
-                .setMessage("Переносной EXE с QuickJS собирается из «Понятного» или JavaScript. Для установщика без JS (машинный код, C, Go, Java, Python) выберите «Собрать установщик Windows».")
+                .setMessage("Переносной EXE собирается из «Понятного» и JavaScript (QuickJS) или из Kotlin и Java с функцией main (внутри один файл, на компьютере нужна Java 17+). Для C, Go и Python выберите «Установщик Windows».")
                 .setPositiveButton("ОК", null).show()
             return
         }
@@ -2080,6 +2100,18 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                         panelStatus.text = "Сборка готова"
                         toast("Нативная программа готова")
                     }
+                } else if (kind == "deb") {
+                    val tmp = File(work, safeFileLabel + ".deb")
+                    val deb = OneFileBuild.buildLinuxDeb(source, fileName, label, prefs.buildVersionName.ifBlank { "1.0" }, work, assets, tmp, { msg ->
+                        main.post { appendConsole(msg + "\n", Kind.INFO) }
+                    }, env)
+                    BuildCoordinator.writeToTree(this@MainActivity, tree, deb.name, deb.readBytes())
+                    val ms = (System.nanoTime() - t0) / 1_000_000L
+                    main.post {
+                        appendConsole("Готово за $ms мс: ${deb.name} (${deb.length()} байт). На Linux: sudo dpkg -i ${deb.name}\n", Kind.INFO)
+                        panelStatus.text = "Сборка готова"
+                        toast("Пакет .deb готов")
+                    }
                 } else {
                     val tmp = File(work, safeFileLabel + ".exe")
                     val exe = OneFileBuild.buildExe(source, fileName, label, work, assets, tmp, { msg ->
@@ -2088,8 +2120,11 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     val uri = BuildCoordinator.writeToTree(this@MainActivity, tree, exe.name, exe.readBytes())
                     BuildCoordinator.writeFilesToTree(this@MainActivity, tree, env.resources.files)
                     val ms = (System.nanoTime() - t0) / 1_000_000L
+                    val note = if (d.lang == Lang.KOTLIN || d.lang == Lang.JAVA)
+                        " На компьютере с Windows нужна Java 17 или новее: окно консоли само не закроется."
+                    else ""
                     main.post {
-                        appendConsole("Готово за $ms мс: ${exe.name} (${exe.length()} байт) записан в выбранную папку.\n", Kind.INFO)
+                        appendConsole("Готово за $ms мс: ${exe.name} (${exe.length()} байт) записан в выбранную папку.$note\n", Kind.INFO)
                         panelStatus.text = "Сборка готова"
                         toast("EXE готов")
                         try { BuildCoordinator.mimeOpen(this@MainActivity, uri) } catch (_: Exception) {}
@@ -2103,6 +2138,86 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     panelStatus.text = "Ошибка сборки"
                     MaterialAlertDialogBuilder(this@MainActivity).setTitle("Сборка не удалась").setMessage(msg).setPositiveButton("ОК", null).show()
                 }
+            }
+        }
+    }
+
+    private fun askDecompile() {
+        MaterialAlertDialogBuilder(this).setTitle("Разобрать в «Понятный»")
+            .setItems(arrayOf("Этот файл", "Выбрать APK, JAR или другую программу…")) { _, i ->
+                if (i == 0) decompileCurrent() else openDecompile.launch(arrayOf("*/*"))
+            }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun decompileCurrent() {
+        val d = docs.getOrNull(current) ?: run { toast("Откройте файл"); return }
+        captureEditor(d)
+        val local = (d.ref as? DocRef.Local)?.let { File(it.path).takeIf { f -> f.isFile && f.length() < 40L * 1024 * 1024 } }
+        io.execute {
+            try {
+                val bytes = local?.readBytes() ?: d.text.toByteArray(Charsets.UTF_8)
+                val pon = ToPonyatny.convert(d.name, bytes)
+                main.post { openGeneratedPon(d.name, pon) }
+            } catch (e: Exception) {
+                main.post { toast(e.message ?: "Не удалось разобрать") }
+            }
+        }
+    }
+
+    private fun openGeneratedPon(sourceName: String, pon: String) {
+        val base = sourceName.substringBeforeLast('.').ifBlank { "разобрано" }.map {
+            if (it == '/' || it == '\\' || it == ':') '_' else it
+        }.joinToString("").take(40).ifBlank { "разобрано" }
+        val dir = (docs.getOrNull(current)?.ref as? DocRef.Local)?.let { File(it.path).parentFile } ?: projectsDir
+        dir.mkdirs()
+        var f = File(dir, "$base.pon")
+        var n = 2
+        while (f.exists()) { f = File(dir, "$base-$n.pon"); n++ }
+        f.writeText(pon)
+        treeAdapter.refresh()
+        openRef(DocRef.Local(f.absolutePath))
+        toast("Открыт ${f.name}")
+    }
+
+    private fun findInProject() {
+        val d = docs.getOrNull(current)
+        val start = (d?.ref as? DocRef.Local)?.let { File(it.path).parentFile }
+        val root = start?.let { dir ->
+            generateSequence(dir) { it.parentFile }.firstOrNull { it.parentFile == projectsDir }
+                ?: git.findRepoRoot(dir) ?: dir
+        }
+        if (root == null || !root.isDirectory) {
+            toast("Откройте файл из папки проекта")
+            return
+        }
+        askName("Найти в проекте", "", "текст или имя функции") { q ->
+            if (q.isBlank()) return@askName
+            runIo({ org.ivanivorontsov.stroka.core.ProjectSearch.search(root, q) }) { hits ->
+                if (hits.isNullOrEmpty()) {
+                    toast("Ничего не найдено")
+                    return@runIo
+                }
+                val labels = hits.map { h -> h.file.name + ":" + h.line + "  " + h.preview }.toTypedArray()
+                MaterialAlertDialogBuilder(this).setTitle("Найдено: ${hits.size}")
+                    .setItems(labels) { _, i ->
+                        val h = hits[i]
+                        val ref = DocRef.Local(h.file.absolutePath)
+                        val idx = docs.indexOfFirst { it.ref.key == ref.key }
+                        if (idx >= 0) {
+                            selectTab(idx)
+                            editor.goToLine(h.line)
+                        } else {
+                            runIo({ FileIO.read(this, ref) }) { text ->
+                                if (text == null) return@runIo
+                                docs.add(Doc(ref, text))
+                                rebuildTabs()
+                                selectTab(docs.size - 1)
+                                editor.goToLine(h.line)
+                            }
+                        }
+                    }
+                    .setNegativeButton("Закрыть", null).show()
             }
         }
     }

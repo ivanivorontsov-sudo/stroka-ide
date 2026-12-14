@@ -30,6 +30,9 @@ import android.widget.Toast;
 import android.view.View;
 import android.view.WindowInsets;
 import org.json.JSONObject;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -277,6 +280,75 @@ public class Main extends Activity {
                 }
             });
             return true;
+        }
+
+        @JavascriptInterface public boolean memoryPut(String key, String json) { return putObj("stroka-memory.json", key, json); }
+        @JavascriptInterface public String memoryGet(String key) { JSONObject o = readObj("stroka-memory.json"); return o.has(clean(key)) ? o.optString(clean(key)) : ""; }
+        @JavascriptInterface public boolean memoryRemove(String key) {
+            JSONObject o = readObj("stroka-memory.json");
+            if (o.remove(clean(key)) == null) return false;
+            writeObj("stroka-memory.json", o);
+            return true;
+        }
+        @JavascriptInterface public String memoryKeys() {
+            JSONObject o = readObj("stroka-memory.json");
+            org.json.JSONArray a = new org.json.JSONArray();
+            java.util.Iterator<String> it = o.keys();
+            while (it.hasNext()) a.put(it.next());
+            return a.toString();
+        }
+        @JavascriptInterface public boolean cachePut(String key, String json, double ttlSec) {
+            JSONObject all = readObj("stroka-cache.json");
+            long exp = ttlSec > 0 ? System.currentTimeMillis() + (long) (ttlSec * 1000) : 0L;
+            try { all.put(clean(key), new JSONObject().put("v", json).put("exp", exp)); }
+            catch (Exception e) { return false; }
+            writeObj("stroka-cache.json", all);
+            return true;
+        }
+        @JavascriptInterface public String cacheGet(String key) {
+            JSONObject all = readObj("stroka-cache.json");
+            JSONObject item = all.optJSONObject(clean(key));
+            if (item == null) return "";
+            long exp = item.optLong("exp");
+            if (exp > 0 && System.currentTimeMillis() > exp) {
+                all.remove(clean(key));
+                writeObj("stroka-cache.json", all);
+                return "";
+            }
+            return item.optString("v");
+        }
+        @JavascriptInterface public boolean cacheClear() { writeObj("stroka-cache.json", new JSONObject()); return true; }
+
+        private String clean(String key) {
+            String k = key == null ? "" : key.trim();
+            if (k.length() > 200) k = k.substring(0, 200);
+            return k.isEmpty() ? "_" : k;
+        }
+        private boolean putObj(String name, String key, String json) {
+            JSONObject o = readObj(name);
+            try { o.put(clean(key), json == null ? "null" : json); }
+            catch (Exception e) { return false; }
+            writeObj(name, o);
+            return true;
+        }
+        private synchronized JSONObject readObj(String name) {
+            File f = new File(activity.getFilesDir(), name);
+            if (!f.isFile()) return new JSONObject();
+            try {
+                byte[] buf = new byte[(int) f.length()];
+                FileInputStream in = new FileInputStream(f);
+                try { int n = 0; while (n < buf.length) { int r = in.read(buf, n, buf.length - n); if (r < 0) break; n += r; } }
+                finally { in.close(); }
+                return new JSONObject(new String(buf, "UTF-8"));
+            } catch (Exception e) { return new JSONObject(); }
+        }
+        private synchronized void writeObj(String name, JSONObject obj) {
+            try {
+                File f = new File(activity.getFilesDir(), name);
+                FileOutputStream out = new FileOutputStream(f);
+                try { out.write(obj.toString().getBytes("UTF-8")); }
+                finally { out.close(); }
+            } catch (Exception ignored) { }
         }
     }
 }

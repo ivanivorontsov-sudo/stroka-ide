@@ -67,6 +67,9 @@ object OneFileBuild {
     ): File {
         log("Компилирую программу для Windows")
         val lower = fileName.lowercase()
+        if (lower.endsWith(".kt") || lower.endsWith(".java")) {
+            return buildJvmExe(source, fileName, label, work, assets, outExe, log)
+        }
         val js: String
         val mode: String
         if (lower.endsWith(".js")) {
@@ -85,6 +88,25 @@ object OneFileBuild {
         for ((p, d) in env.resources.files) files.putIfAbsent("files/$p", d)
         if (env.resources.files.isNotEmpty()) log("Ресурсы встроены в EXE: ${env.resources.files.size}")
         return StrokaExe.pack(assets.exeStub, files, outExe)
+    }
+
+    /** Один EXE: запускалка + app.jar (и kotlin-stdlib) внутри. На компьютере нужна Java 17+. */
+    fun buildJvmExe(
+        source: String,
+        fileName: String,
+        label: String,
+        work: File,
+        assets: BuildAssets,
+        outExe: File,
+        log: (String) -> Unit = {}
+    ): File {
+        if (assets.jarLaunch.size < 64) throw BuildException("Нет запускалки JAR в этой сборке Строки.")
+        val built = WinProgram.build(source, fileName, label, File(work, "jvm"), assets, log)
+        val payload = LinkedHashMap<String, ByteArray>()
+        for ((n, d) in built.files) if (!n.endsWith(".exe", true)) payload[n] = d
+        if (!payload.containsKey("app.jar")) throw BuildException("Сборка JAR не создала app.jar.")
+        log("Упаковываю один переносной EXE (${payload.size} файлов внутри). Java на телефоне не нужна, на компьютере — нужна.")
+        return StrokaExe.packJar(assets.jarLaunch, payload, outExe)
     }
 
 
@@ -167,6 +189,19 @@ object OneFileBuild {
         val icon = PngIcon.launcher(48)
         return DebPacker.build(label, "1.0", assets.qjsLinuxAmd64, files, icon, outDeb, log)
     }
+
+    /** Пакет .deb: «Понятный», JS, Kotlin, Java, Python, HTML, shell, а если есть компилятор — C/C++/Go. */
+    fun buildLinuxDeb(
+        source: String,
+        fileName: String,
+        label: String,
+        version: String,
+        work: File,
+        assets: BuildAssets,
+        outDeb: File,
+        log: (String) -> Unit = {},
+        env: CompileEnv = CompileEnv()
+    ): File = LinuxPackage.build(source, fileName, label, version, work, assets, outDeb, log, env)
 
     fun buildWebApk(
         source: String,

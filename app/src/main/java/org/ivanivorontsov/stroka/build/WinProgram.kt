@@ -112,12 +112,15 @@ object WinProgram {
         if (fileName.endsWith(".kt", true) && assets.kotlinStdlib != null) extra += assets.kotlinStdlib
         packJar(compiled.classesDir, compiled.mainClass, extra, jar)
         val launchName = "$name.exe"
+        val window = Regex("""\b(javax\.swing|javafx\.|JFrame|JDialog|JWindow)\b""").containsMatchIn(source)
         val files = linkedMapOf(
             launchName to assets.jarLaunch,
-            "app.jar" to jar.readBytes()
+            "app.jar" to jar.readBytes(),
+            "meta.txt" to "mode=${if (window) "window" else "console"}\n".toByteArray(Charsets.UTF_8)
         )
         if (fileName.endsWith(".kt", true) && assets.kotlinStdlib != null) files[assets.kotlinStdlib.name] = assets.kotlinStdlib.readBytes()
-        log("JAR + запускалка: на компьютере должна быть установлена Java (JRE 17+)")
+        log(if (window) "Оконная программа: на компьютере нужна Java 17+, консоль не открывается."
+            else "Консольная программа: на компьютере нужна Java 17+. Окно консоли останется открытым, пока не нажмёте Enter.")
         return Built(files, launchName)
     }
 

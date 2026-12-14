@@ -21,6 +21,7 @@ import android.webkit.JsPromptResult
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -53,6 +54,8 @@ class JsRunner(private val ctx: Context) {
             main.post { finish(if (ok) 0 else 1) }
         }
     }
+
+    private val programStore by lazy { ProgramStore(File(ctx.filesDir, "ponyatny-store")) }
 
     inner class SystemBridge {
         @JavascriptInterface
@@ -133,6 +136,14 @@ class JsRunner(private val ctx: Context) {
             }
             return true
         }
+
+        @JavascriptInterface fun memoryPut(key: String, json: String): Boolean { programStore.memoryPut(key, json); return true }
+        @JavascriptInterface fun memoryGet(key: String): String = programStore.memoryGet(key)
+        @JavascriptInterface fun memoryRemove(key: String): Boolean = programStore.memoryRemove(key)
+        @JavascriptInterface fun memoryKeys(): String = programStore.memoryKeys()
+        @JavascriptInterface fun cachePut(key: String, json: String, ttlSec: Double): Boolean { programStore.cachePut(key, json, ttlSec); return true }
+        @JavascriptInterface fun cacheGet(key: String): String = programStore.cacheGet(key)
+        @JavascriptInterface fun cacheClear(): Boolean = programStore.cacheClear()
     }
 
     private fun <T> onMain(fallback: T, action: () -> T): T {

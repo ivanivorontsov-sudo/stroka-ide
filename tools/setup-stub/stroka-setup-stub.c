@@ -77,12 +77,15 @@ static int read_self(void) {
     GetModuleFileNameW(NULL, path, MAX_PATH * 2);
     HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (h == INVALID_HANDLE_VALUE) return 0;
-    self_size = GetFileSize(h, NULL);
+    LARGE_INTEGER li;
+    if (!GetFileSizeEx(h, &li) || li.QuadPart < 16 || li.QuadPart > 400LL * 1024 * 1024) { CloseHandle(h); return 0; }
+    self_size = (DWORD)li.QuadPart;
     self_buf = (unsigned char *)malloc(self_size);
+    if (!self_buf) { CloseHandle(h); return 0; }
     DWORD got = 0;
     ReadFile(h, self_buf, self_size, &got, NULL);
     CloseHandle(h);
-    if (got != self_size || self_size < 16) return 0;
+    if (got != self_size) return 0;
     unsigned char *t = self_buf + self_size - 16;
     if (memcmp(t, MAGIC, 8) != 0) return 0;
     stub_size = ru32(t + 8);
@@ -526,12 +529,20 @@ static void build_ui(HINSTANCE inst) {
     hwnd_main = CreateWindowExW(0, L"StrokaSetup", cap, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
         CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     NONCLIENTMETRICSW ncm;
+    ZeroMemory(&ncm, sizeof(ncm));
     ncm.cbSize = sizeof(ncm);
-    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0);
-    font_normal = CreateFontIndirectW(&ncm.lfMessageFont);
-    LOGFONTW lf = ncm.lfMessageFont;
-    lf.lfHeight = lf.lfHeight * 3 / 2; lf.lfWeight = FW_BOLD;
-    font_title = CreateFontIndirectW(&lf);
+    if (!SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof(ncm), &ncm, 0) || ncm.lfMessageFont.lfFaceName[0] == 0) {
+        /* На части Windows вызов не принимает размер структуры и оставляет шрифт мусором — окно установщика тогда падает сразу. */
+        font_normal = CreateFontW(-16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+        font_title = CreateFontW(-22, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    } else {
+        font_normal = CreateFontIndirectW(&ncm.lfMessageFont);
+        LOGFONTW lf = ncm.lfMessageFont;
+        lf.lfHeight = lf.lfHeight * 3 / 2; lf.lfWeight = FW_BOLD;
+        font_title = CreateFontIndirectW(&lf);
+    }
+    if (!font_normal) font_normal = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
+    if (!font_title) font_title = font_normal;
     int x = 190, y = 18, cw = W - x - 20;
     wchar_t t[400];
     swprintf(t, 400, L"Установка «%ls»", m_title);

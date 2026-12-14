@@ -46,21 +46,45 @@ object DebPacker {
             val name = n.replace('\\', '/').trimStart('/')
             dataFiles["$lib/$name"] = d
         }
-        val dataTar = ArTar.tar(dataFiles, setOf("$lib/qjs", "usr/bin/$bin"))
+        return assemble(
+            pkg = pkg,
+            version = version,
+            arch = "amd64",
+            depends = "",
+            description = "$label (собрано в Строке)\n Программа на «Понятном» или JavaScript, собранная в редакторе «Строка».\n В комплект входит интерпретатор QuickJS (x86_64). Пакет не подписан.\n",
+            dataFiles = dataFiles,
+            executables = setOf("$lib/qjs", "usr/bin/$bin"),
+            outDeb = outDeb,
+            log = log
+        )
+    }
+
+    fun assemble(
+        pkg: String,
+        version: String,
+        arch: String,
+        depends: String,
+        description: String,
+        dataFiles: Map<String, ByteArray>,
+        executables: Set<String>,
+        outDeb: File,
+        log: (String) -> Unit = {}
+    ): File {
+        log("Собираю пакет .deb ($arch)")
+        val dataTar = ArTar.tar(dataFiles, executables)
         val dataGz = ArTar.gzip(dataTar)
         val installed = (dataFiles.values.sumOf { it.size.toLong() } + 1023) / 1024
-        val control = """
-            |Package: $pkg
-            |Version: $version
-            |Section: utils
-            |Priority: optional
-            |Architecture: amd64
-            |Maintainer: Stroka <stroka@local>
-            |Installed-Size: $installed
-            |Description: $label (собрано в Строке)
-            | Программа на «Понятном» или JavaScript, собранная в редакторе «Строка».
-            | В комплект входит интерпретатор QuickJS (x86_64). Пакет не подписан.
-            |""".trimMargin() + "\n"
+        val desc = description.trim().lines().joinToString("\n") { if (it.startsWith(" ")) it else " $it" }
+        val control = buildString {
+            append("Package: ").append(pkg).append('\n')
+            append("Version: ").append(version).append('\n')
+            append("Section: utils\nPriority: optional\n")
+            append("Architecture: ").append(arch).append('\n')
+            append("Maintainer: Stroka <stroka@local>\n")
+            append("Installed-Size: ").append(installed).append('\n')
+            if (depends.isNotBlank()) append("Depends: ").append(depends).append('\n')
+            append("Description: ").append(desc.trimStart()).append('\n')
+        }
         val controlTar = ArTar.tar(mapOf("control" to control.toByteArray(Charsets.UTF_8)))
         val controlGz = ArTar.gzip(controlTar)
         val deb = ArTar.ar(
