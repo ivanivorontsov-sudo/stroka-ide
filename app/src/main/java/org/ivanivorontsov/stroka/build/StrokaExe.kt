@@ -5,14 +5,20 @@ import java.io.File
 
 object StrokaExe {
     private val MAGIC = "STRQJS01".toByteArray(Charsets.US_ASCII)
+    val JAR_MAGIC = "STRJAR01".toByteArray(Charsets.US_ASCII)
 
-    fun pack(stub: ByteArray, files: Map<String, ByteArray>, out: File): File {
+    fun pack(stub: ByteArray, files: Map<String, ByteArray>, out: File): File = pack(stub, MAGIC, files, out)
+
+    /** Переносной EXE с JAR внутри (Kotlin и Java): запускалка читает метку STRJAR01. */
+    fun packJar(stub: ByteArray, files: Map<String, ByteArray>, out: File): File = pack(stub, JAR_MAGIC, files, out)
+
+    fun pack(stub: ByteArray, magic: ByteArray, files: Map<String, ByteArray>, out: File): File {
         if (stub.size < 64 || stub[0] != 'M'.code.toByte() || stub[1] != 'Z'.code.toByte()) {
             throw BuildException("Повреждён шаблон Windows-программы (нет заголовка PE).")
         }
         val payload = payload(files)
         val trailer = ByteArray(16)
-        System.arraycopy(MAGIC, 0, trailer, 0, 8)
+        System.arraycopy(magic, 0, trailer, 0, 8)
         ZipArchive.u32(trailer, 8, stub.size)
         ZipArchive.u32(trailer, 12, 0)
         out.parentFile?.mkdirs()
@@ -20,7 +26,7 @@ object StrokaExe {
         System.arraycopy(stub, 0, all, 0, stub.size)
         System.arraycopy(payload, 0, all, stub.size, payload.size)
         System.arraycopy(trailer, 0, all, stub.size + payload.size, trailer.size)
-        out.writeBytes(all)
+        out.writeBytes(PeImage.seal(all))
         if (!out.isFile || out.length() < stub.size.toLong() + 16) throw BuildException("Не удалось записать EXE.")
         return out
     }

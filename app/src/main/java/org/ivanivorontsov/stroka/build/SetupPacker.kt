@@ -33,7 +33,7 @@ object SetupPacker {
         System.arraycopy(stub, 0, all, 0, stub.size)
         System.arraycopy(payload, 0, all, stub.size, payload.size)
         System.arraycopy(trailer, 0, all, stub.size + payload.size, trailer.size)
-        out.writeBytes(all)
+        out.writeBytes(PeImage.seal(all))
         if (!out.isFile || out.length() < stub.size.toLong() + 16) throw BuildException("Не удалось записать установщик.")
         return out
     }

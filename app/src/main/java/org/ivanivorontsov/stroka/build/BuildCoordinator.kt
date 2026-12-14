@@ -169,13 +169,19 @@ object BuildCoordinator {
         existing?.delete()
         val mime = when {
             name.endsWith(".apk", true) -> "application/vnd.android.package-archive"
-            name.endsWith(".exe", true) -> "application/vnd.microsoft.portable-executable"
+            name.endsWith(".deb", true) -> "application/vnd.debian.binary-package"
             else -> "application/octet-stream"
         }
         val created = dir.createFile(mime, name) ?: throw BuildException("Не удалось создать файл «$name» в выбранной папке. Проверьте доступ к папке.")
         val uri = created.uri
-        ctx.contentResolver.openOutputStream(uri, "w")?.use { it.write(data) }
-            ?: throw BuildException("Не удалось записать «$name» в выбранную папку.")
+        ctx.contentResolver.openOutputStream(uri, "w")?.use { stream ->
+            stream.write(data)
+            stream.flush()
+        } ?: throw BuildException("Не удалось записать «$name» в выбранную папку.")
+        val written = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        if (written == null || written.size != data.size) {
+            throw BuildException("Файл «$name» записался не целиком (${written?.size ?: 0} из ${data.size} байт). Выберите папку на телефоне, а не облачный диск.")
+        }
         return uri
     }
 

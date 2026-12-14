@@ -33,7 +33,7 @@ JavaScript / EXE
 библиотеки нет в кэше, сборка останавливается с понятной ошибкой.
 
 Инструменты сборки APK (aapt2, zipalign) — Android Open Source, Apache License 2.0
-(см. assets/toolchain/NOTICE.txt). QuickJS в заготовке EXE — лицензия MIT.
+(см. assets/toolchain/NOTICE.txt). QuickJS в заготовке EXE и в `templates/qjs-linux-x86_64` (сборка 2025-04-26 для пакетов .deb) — лицензия MIT.
 
 Python
 - Chaquopy 16.1.0 и встроенный CPython 3.12 — лицензия MIT

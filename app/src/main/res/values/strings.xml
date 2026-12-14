@@ -33,6 +33,7 @@
     <string name="save">Сохранить</string>
     <string name="save_all">Сохранить всё</string>
     <string name="find_replace">Найти и заменить</string>
+    <string name="find_in_project">Найти в проекте</string>
     <string name="goto_line">Перейти к строке</string>
     <string name="new_file">Новый файл</string>
     <string name="from_template">Новый проект из шаблона</string>
@@ -48,6 +49,8 @@
     <string name="mic_permission">Для голосового ввода нужен доступ к микрофону</string>
     <string name="build_apk">Собрать APK</string>
     <string name="build_exe">Собрать EXE для Windows</string>
+    <string name="build_deb">Собрать пакет Linux (.deb)</string>
+    <string name="decompile_ponyatny">Разобрать в «Понятный»</string>
     <string name="build_native">Нативная сборка (.exe / Linux)</string>
     <string name="build_setup">Установщик Windows (без JavaScript)</string>
     <string name="build_folder">Папка для готовых файлов</string>

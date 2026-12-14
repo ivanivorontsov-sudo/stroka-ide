@@ -2,6 +2,7 @@ package org.ivanivorontsov.stroka.git
 
 import org.eclipse.jgit.api.Git
 import org.eclipse.jgit.api.ListBranchCommand
+import org.eclipse.jgit.diff.DiffFormatter
 import org.eclipse.jgit.lib.Constants
 import org.eclipse.jgit.transport.RefSpec
 import org.eclipse.jgit.transport.RemoteRefUpdate
@@ -10,6 +11,7 @@ import org.eclipse.jgit.lib.Repository
 import org.eclipse.jgit.transport.CredentialsProvider
 import org.eclipse.jgit.transport.URIish
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 class GitOps(private val log: (String) -> Unit) {
@@ -80,6 +82,28 @@ class GitOps(private val log: (String) -> Unit) {
             s.removed.forEach { lines.add("  удалён:    $it") }
             s.conflicting.forEach { lines.add("  конфликт:  $it") }
             if (lines.isEmpty()) log("Изменений нет") else lines.take(200).forEach(log)
+        }
+    }
+
+    /** Короткий diff рабочей копии: незакоммиченное и список новых файлов. Токен сюда не попадает. */
+    fun diffSummary(dir: File) {
+        Git.open(dir).use { git ->
+            val out = ByteArrayOutputStream()
+            DiffFormatter(out).use { fmt ->
+                fmt.setRepository(git.repository)
+                fmt.setContext(1)
+                for (cached in listOf(false, true)) {
+                    val diffs = git.diff().setCached(cached).call()
+                    for (entry in diffs) fmt.format(entry)
+                }
+            }
+            val text = out.toString(Charsets.UTF_8.name()).trim()
+            val untracked = git.status().call().untracked.take(40)
+            if (text.isEmpty() && untracked.isEmpty()) log("Изменений нет")
+            else {
+                if (untracked.isNotEmpty()) log("Новые файлы:\n" + untracked.joinToString("\n") { "  $it" })
+                if (text.isNotEmpty()) log(text.take(12000))
+            }
         }
     }
 
