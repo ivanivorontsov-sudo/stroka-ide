@@ -350,7 +350,8 @@
       if (!canon) return;
       const nx = peek(1);
       const endOk = nx.t === "nl" || nx.t === "eof";
-      if (nx.t === "op" && nx.v !== "-") return;
+      // «печать("текст")» — тот же вызов, что «напиши(...)». Остальные синонимы со скобкой не трогаем.
+      if (nx.t === "op" && !(nx.v === "-" || (nx.v === "(" && canon === "напиши"))) return;
       if (endOk && !NO_ARG_WORDS.has(canon)) return;
       if (canon === "конец" && !endOk) return;
       if (KW.has(canon)) st.t = "kw";
