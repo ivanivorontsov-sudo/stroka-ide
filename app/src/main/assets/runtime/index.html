@@ -21,7 +21,8 @@ button:active{filter:brightness(1.2)}
 #logbar.visible{display:flex}
 #logbar button,#logbar select{appearance:none;border:0;border-radius:10px;padding:6px 10px;font-size:.85rem;background:var(--key);color:var(--ink)}
 #logfull{margin-left:auto}
-#logmenupop{position:absolute;top:100%;right:0;margin-top:6px;z-index:50;background:var(--card);border:1px solid #2c3a4b;border-radius:12px;padding:10px 12px;display:flex;align-items:center;gap:8px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#logmenupop{position:absolute;top:100%;right:0;margin-top:6px;z-index:50;background:var(--card);border:1px solid #2c3a4b;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:stretch;gap:8px;min-width:220px;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+#logmenupop .logmenurow{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #logmenupop[hidden]{display:none}
 #log{display:none;background:var(--card);border-radius:16px;padding:14px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:.95rem}
 #log.has-output{display:block}
@@ -50,13 +51,27 @@ button:active{filter:brightness(1.2)}
     <button type="button" id="logfull">На весь экран</button>
     <button type="button" id="logmenu" aria-label="Меню">⋮</button>
     <div id="logmenupop" hidden>
-      <label id="loglanglabel" for="loglang">Язык предпросмотра</label>
-      <select id="loglang" aria-label="Язык консоли">
-        <option value="ru">RU</option>
-        <option value="en">EN</option>
-        <option value="pl">PL</option>
-        <option value="es">ES</option>
-      </select>
+      <div class="logmenurow">
+        <label id="logcodelabel" for="logcode">Предпросмотр кода</label>
+        <select id="logcode" aria-label="Предпросмотр кода">
+          <option value="">Вывод консоли</option>
+          <option value="ponyatny">Понятный</option>
+          <option value="javascript">JavaScript</option>
+          <option value="python">Python</option>
+          <option value="java">Java</option>
+          <option value="kotlin">Kotlin</option>
+          <option value="c">C</option>
+        </select>
+      </div>
+      <div class="logmenurow">
+        <label id="loglanglabel" for="loglang">Язык предпросмотра</label>
+        <select id="loglang" aria-label="Язык консоли">
+          <option value="ru">RU</option>
+          <option value="en">EN</option>
+          <option value="pl">PL</option>
+          <option value="es">ES</option>
+        </select>
+      </div>
     </div>
   </div>
   <div id="log" hidden></div>

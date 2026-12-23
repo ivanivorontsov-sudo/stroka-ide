@@ -227,7 +227,7 @@ object OneFileBuild {
         if (lower.endsWith(".html") || lower.endsWith(".htm")) {
             www["index.html"] = source.toByteArray(Charsets.UTF_8)
         } else {
-            www.putAll(wwwFor(source, js ?: throw BuildException("Нет JavaScript для оболочки."), label, assets))
+            www.putAll(wwwFor(source, js ?: throw BuildException("Нет JavaScript для оболочки."), label, assets, fileName))
         }
         for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
         if (env.resources.files.isNotEmpty()) log("Ресурсы в assets/www: ${env.resources.files.size}")
@@ -290,17 +290,42 @@ object OneFileBuild {
         )
     }
 
-    private fun wwwFor(source: String, compiled: String, label: String, assets: BuildAssets): Map<String, ByteArray> {
+    private fun wwwFor(
+        source: String,
+        compiled: String,
+        label: String,
+        assets: BuildAssets,
+        fileName: String = "main.pon"
+    ): Map<String, ByteArray> {
         val mode = PonyatnyJs.detectMode(source, compiled)
+        val previews = buildCodePreviews(source, fileName)
         val www = HashMap<String, ByteArray>(assets.runtime)
         www["yadro.js"] = assets.yadroText.toByteArray(Charsets.UTF_8)
-        www["program.js"] = PonyatnyJs.wrap(compiled, label, mode).toByteArray(Charsets.UTF_8)
+        www["program.js"] = PonyatnyJs.wrap(compiled, label, mode, previews).toByteArray(Charsets.UTF_8)
         return www
     }
 
+    private fun buildCodePreviews(source: String, fileName: String): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        for (target in CodePreviewTranslator.TargetLang.entries) {
+            out[target.id] = try {
+                CodePreviewTranslator.preview(source, fileName, target)
+            } catch (_: Throwable) {
+                source
+            }
+        }
+        return out
+    }
+
     /** Файлы оболочки (index.html, графика, ядро, программа) — те же, что в APK; для живого запуска в Строке. */
-    fun ponWww(source: String, label: String, assets: BuildAssets, env: CompileEnv = CompileEnv()): Map<String, ByteArray> {
-        val www = HashMap(wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets))
+    fun ponWww(
+        source: String,
+        label: String,
+        assets: BuildAssets,
+        env: CompileEnv = CompileEnv(),
+        fileName: String = "main.pon"
+    ): Map<String, ByteArray> {
+        val www = HashMap(wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets, fileName))
         for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
         return www
     }

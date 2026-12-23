@@ -2,22 +2,43 @@
   var title = document.getElementById("title");
   var logEl = document.getElementById("log");
   var logBar = document.getElementById("logbar");
+  var logTitle = document.getElementById("logtitle");
   var logFull = document.getElementById("logfull");
   var logLang = document.getElementById("loglang");
+  var logCode = document.getElementById("logcode");
   var logMenu = document.getElementById("logmenu");
   var logMenuPop = document.getElementById("logmenupop");
   var calc = document.getElementById("calc");
   var screen = document.getElementById("screen");
   var meta = window.__STROKA__ || { title: "Программа", mode: "auto" };
+  var codePreviews = (meta && meta.codePreviews) || {};
+  var CODE_LABELS = {
+    ponyatny: "Понятный",
+    javascript: "JavaScript",
+    python: "Python",
+    java: "Java",
+    kotlin: "Kotlin",
+    c: "C"
+  };
   var lines = [];
   var fullscreen = false;
-  title.textContent = meta.title || "Программа";
+  var codeLang = "";
+  if (title) title.textContent = meta.title || "Программа";
 
   function i18n() { return window.StrokaI18n; }
   function lang() { return i18n() ? i18n().current() : "ru"; }
   function tr(s) { return i18n() ? i18n().translate(s, lang()) : s; }
 
   function renderLog() {
+    if (codeLang) {
+      if (logEl.setAttribute) logEl.setAttribute("data-code-preview", "1");
+      var src = Object.prototype.hasOwnProperty.call(codePreviews, codeLang) ? codePreviews[codeLang] : "";
+      logEl.textContent = src || tr("Нет исходного кода для предпросмотра.");
+      logEl.scrollTop = 0;
+      if (logTitle) logTitle.textContent = tr("Консоль") + " · " + (CODE_LABELS[codeLang] || codeLang);
+      return;
+    }
+    if (logEl.removeAttribute) logEl.removeAttribute("data-code-preview");
     logEl.textContent = "";
     for (var i = 0; i < lines.length; i++) {
       var d = document.createElement("span");
@@ -26,6 +47,7 @@
       logEl.appendChild(d);
     }
     logEl.scrollTop = logEl.scrollHeight;
+    if (logTitle) logTitle.textContent = tr("Консоль");
   }
 
   function showLog() {
@@ -44,14 +66,23 @@
     }
   }
 
-  function log(s, err) {
-    lines.push({ text: String(s), err: !!err });
-    showLog();
+  function setCodeLang(next) {
+    codeLang = (next && CODE_LABELS[next]) ? next : "";
+    if (logCode && logCode.value !== codeLang) logCode.value = codeLang;
+    if (codeLang) showLog();
     renderLog();
   }
 
+  function log(s, err) {
+    lines.push({ text: String(s), err: !!err });
+    showLog();
+    if (!codeLang) renderLog();
+  }
+
   window.StrokaShell = {
-    relanguage: function () { renderLog(); if (logFull) logFull.textContent = tr(fullscreen ? "Свернуть" : "На весь экран"); }
+    relanguage: function () { renderLog(); if (logFull) logFull.textContent = tr(fullscreen ? "Свернуть" : "На весь экран"); },
+    setCodeLang: setCodeLang,
+    codeLang: function () { return codeLang; }
   };
 
   if (logFull) logFull.onclick = function () { setFullscreen(!fullscreen); };
@@ -66,6 +97,10 @@
       }
     });
   }
+  if (logCode) logCode.onchange = function () {
+    setCodeLang(logCode.value);
+    if (logMenuPop) logMenuPop.hidden = true;
+  };
   if (logLang) logLang.onchange = function () {
     if (i18n()) i18n().setLang(logLang.value, document);
     if (logMenuPop) logMenuPop.hidden = true;

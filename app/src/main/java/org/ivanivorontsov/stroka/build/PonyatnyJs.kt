@@ -13,15 +13,18 @@ object PonyatnyJs {
     @Volatile
     var appContext: android.content.Context? = null
 
-    fun wrap(js: String, title: String, mode: String): String {
+    fun wrap(js: String, title: String, mode: String, codePreviews: Map<String, String> = emptyMap()): String {
         val t = json(title)
         val m = json(mode)
+        val previewsJson = if (codePreviews.isEmpty()) "{}" else codePreviews.entries.joinToString(",", "{", "}") { (k, v) ->
+            "${json(k)}:${json(v)}"
+        }
         val exports = Regex("""(?m)^(?:__R\.L = \d+; )?function ([$][\p{L}_$][\p{L}\p{N}_$]*)\s*\(""")
             .findAll(js)
             .map { it.groupValues[1] }
             .distinct()
             .joinToString("") { "try{if(typeof " + it + "===\"function\")window[" + json(it) + "]=" + it + ";}catch(__e){}\n" }
-        return "window.__STROKA__={title:$t,mode:$m};\nwindow.__strokaMain=function(__R){\ntry{\n$js\n}finally{\n$exports}\n};\n"
+        return "window.__STROKA__={title:$t,mode:$m,codePreviews:$previewsJson};\nwindow.__strokaMain=function(__R){\ntry{\n$js\n}finally{\n$exports}\n};\n"
     }
 
     fun compile(source: String, yadroSource: String, env: CompileEnv = CompileEnv()): String {
@@ -227,7 +230,10 @@ try {
             '\n' -> b.append("\\n")
             '\r' -> b.append("\\r")
             '\t' -> b.append("\\t")
-            else -> b.append(c)
+            '<' -> b.append("\\u003c")
+            '\u2028' -> b.append("\\u2028")
+            '\u2029' -> b.append("\\u2029")
+            else -> if (c.code < 0x20) b.append(String.format("\\u%04x", c.code)) else b.append(c)
         }
         b.append('"')
         return b.toString()

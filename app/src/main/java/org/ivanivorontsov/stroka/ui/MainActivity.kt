@@ -1960,7 +1960,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         io.execute {
             try {
                 val assets = BuildCoordinator.prepare(this)
-                val files = OneFileBuild.ponWww(code, name.substringBeforeLast('.'), assets, doc?.let { compileEnvFor(it) } ?: CompileEnv())
+                val files = OneFileBuild.ponWww(code, name.substringBeforeLast('.'), assets, doc?.let { compileEnvFor(it) } ?: CompileEnv(), name)
                 val dir = File(cacheDir, "pon-live").apply { deleteRecursively(); mkdirs() }
                 for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs(); writeBytes(b) }
                 main.post {

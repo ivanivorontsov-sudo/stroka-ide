@@ -31,7 +31,10 @@
       "игра окончена!": "Game over!",
       "код выхода": "Exit code",
       "язык предпросмотра": "Preview language",
-      "язык консоли": "Console language"
+      "язык консоли": "Console language",
+      "предпросмотр кода": "Code preview",
+      "вывод консоли": "Console output",
+      "нет исходного кода для предпросмотра.": "No source code for preview."
     },
     pl: {
       "программа": "Program",
@@ -54,7 +57,10 @@
       "игра окончена!": "Koniec gry!",
       "код выхода": "Kod wyjścia",
       "язык предпросмотра": "Język podglądu",
-      "язык консоли": "Język konsoli"
+      "язык консоли": "Język konsoli",
+      "предпросмотр кода": "Podgląd kodu",
+      "вывод консоли": "Wyjście konsoli",
+      "нет исходного кода для предпросмотра.": "Brak kodu źródłowego do podglądu."
     },
     es: {
       "программа": "Programa",
@@ -77,7 +83,10 @@
       "игра окончена!": "¡Fin del juego!",
       "код выхода": "Código de salida",
       "язык предпросмотра": "Idioma de vista previa",
-      "язык консоли": "Idioma de la consola"
+      "язык консоли": "Idioma de la consola",
+      "предпросмотр кода": "Vista previa del código",
+      "вывод консоли": "Salida de la consola",
+      "нет исходного кода для предпросмотра.": "No hay código fuente para previsualizar."
     }
   };
 
@@ -209,7 +218,7 @@
 
   function applyNode(node, lang) {
     if (!node || node.nodeType !== 1) return;
-    if (node.tagName === "SCRIPT" || node.tagName === "STYLE" || node.id === "loglang") return;
+    if (node.tagName === "SCRIPT" || node.tagName === "STYLE" || node.id === "loglang" || node.id === "logcode" || node.id === "log") return;
     if (node.childNodes) {
       for (var i = 0; i < node.childNodes.length; i++) {
         var ch = node.childNodes[i];
@@ -265,6 +274,8 @@
     var prompt = doc.getElementById("promptin");
     var ok = doc.getElementById("promptok");
     var langLab = doc.getElementById("loglanglabel");
+    var codeLab = doc.getElementById("logcodelabel");
+    var codeSel = doc.getElementById("logcode");
     setText(title, translate("Консоль", lang));
     if (full) setText(full, translate(full.getAttribute("data-full") === "1" ? "Свернуть" : "На весь экран", lang));
     if (prompt) {
@@ -273,6 +284,11 @@
     }
     setText(ok, translate("ОК", lang));
     setText(langLab, translate("Язык предпросмотра", lang));
+    setText(codeLab, translate("Предпросмотр кода", lang));
+    if (codeSel && codeSel.querySelector) {
+      var outOpt = codeSel.querySelector('option[value=""]');
+      if (outOpt) setText(outOpt, translate("Вывод консоли", lang));
+    }
     var bar = doc.getElementById("__stroka_preview_bar");
     if (bar) {
       var lab = bar.querySelector("[data-role=label]");
