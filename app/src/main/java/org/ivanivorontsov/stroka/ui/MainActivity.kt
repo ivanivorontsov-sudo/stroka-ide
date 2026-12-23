@@ -123,6 +123,9 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private lateinit var previewBox: FrameLayout
     private var panelCollapsed = false
     private var panelExpandedHeight = 0
+    private var panelFullscreen = false
+    private var consoleLang = "ru"
+    private val fullscreenHidden = ArrayList<Pair<View, Int>>()
     private lateinit var voicePanel: View
     private lateinit var voiceStatus: TextView
     private lateinit var voicePartial: TextView
@@ -474,6 +477,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                     drawer.isDrawerOpen(GravityCompat.START) -> drawer.closeDrawer(GravityCompat.START)
                     voice.isActive || voicePanel.visibility == View.VISIBLE -> stopVoice()
                     findBar.visibility == View.VISIBLE -> hideFind()
+                    panelFullscreen -> setPanelFullscreen(false)
                     panel.visibility == View.VISIBLE -> hidePanel()
                     else -> {
                         isEnabled = false
@@ -1032,12 +1036,16 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         val collapseButton = findViewById<TextView>(R.id.panelCollapse)
         collapseButton.setOnClickListener { togglePanelCollapsed() }
         panelExpandedHeight = prefs.panelHeight.takeIf { it > dp(58) } ?: dp(280)
+        consoleLang = prefs.consoleLang.takeIf { ConsoleLang.isKnown(it) } ?: "ru"
+        findViewById<Button>(R.id.panelLang).setOnClickListener { pickConsoleLang() }
+        findViewById<ImageButton>(R.id.panelFullscreen).setOnClickListener { togglePanelFullscreen() }
         findViewById<ImageButton>(R.id.panelClose).setOnClickListener { hidePanel() }
         findViewById<ImageButton>(R.id.panelClear).setOnClickListener {
-            if (previewBox.visibility == View.VISIBLE) refreshPreview() else { consoleBuf.clear(); consoleText.text = "" }
+            if (previewBox.visibility == View.VISIBLE) refreshPreview() else { consoleBuf.clear(); renderConsole() }
         }
         findViewById<ImageButton>(R.id.panelStop).setOnClickListener { stopRun() }
         findViewById<ImageButton>(R.id.panelCopy).setOnClickListener { copyConsole() }
+        applyConsoleLangChrome()
         consoleText.setTextIsSelectable(true)
         consoleText.setLongClickable(true)
         findViewById<Button>(R.id.consoleSend).setOnClickListener { sendInput() }
@@ -1060,6 +1068,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         handle.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    if (panelFullscreen) setPanelFullscreen(false)
                     val wasCollapsed = panelCollapsed
                     if (wasCollapsed) expandPanel()
                     startY = e.rawY
@@ -1068,7 +1077,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val host = findViewById<View>(R.id.main).height
-                    val h = (startH + (startY - e.rawY)).toInt().coerceIn(dp(110), (host * 0.8f).toInt())
+                    val h = (startH + (startY - e.rawY)).toInt().coerceIn(dp(110), host)
                     panel.layoutParams = panel.layoutParams.apply { height = h }
                     panelExpandedHeight = h
                     true
@@ -1090,6 +1099,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun togglePanelCollapsed() {
+        if (panelFullscreen) {
+            setPanelFullscreen(false)
+            return
+        }
         if (panelCollapsed) {
             expandPanel()
         } else {
@@ -1108,7 +1121,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         if (!panelCollapsed) return
         panelCollapsed = false
         panelContent.visibility = View.VISIBLE
-        panel.layoutParams = panel.layoutParams.apply { height = panelExpandedHeight.coerceAtLeast(dp(120)) }
+        panel.layoutParams = (panel.layoutParams as LinearLayout.LayoutParams).apply {
+            height = panelExpandedHeight.coerceAtLeast(dp(120))
+            weight = 0f
+        }
         findViewById<TextView>(R.id.panelCollapse).apply {
             text = "▾"
             contentDescription = "Свернуть консоль"
@@ -1126,6 +1142,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun hidePanel() {
+        if (panelFullscreen) setPanelFullscreen(false)
         panel.visibility = View.GONE
     }
 
@@ -1135,6 +1152,97 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         cm.setPrimaryClip(ClipData.newPlainText("Консоль", text))
         toast(getString(R.string.copied))
     }
+
+    private fun togglePanelFullscreen() = setPanelFullscreen(!panelFullscreen)
+
+    private fun setPanelFullscreen(on: Boolean) {
+        if (on == panelFullscreen) return
+        val editorHost = findViewById<View>(R.id.editorHost)
+        val extras = listOf(toolbar, tabs, editorHost, extraKeys, completionScroll, findBar)
+        if (on) {
+            if (panelCollapsed) expandPanel()
+            if (panel.visibility != View.VISIBLE) panel.visibility = View.VISIBLE
+            if (panel.height > dp(58)) panelExpandedHeight = panel.height
+            fullscreenHidden.clear()
+            for (v in extras) {
+                fullscreenHidden.add(v to v.visibility)
+                v.visibility = View.GONE
+            }
+            panel.layoutParams = (panel.layoutParams as LinearLayout.LayoutParams).apply {
+                height = 0
+                weight = 1f
+            }
+            panelFullscreen = true
+        } else {
+            for ((v, vis) in fullscreenHidden) v.visibility = vis
+            fullscreenHidden.clear()
+            panel.layoutParams = (panel.layoutParams as LinearLayout.LayoutParams).apply {
+                height = panelExpandedHeight.coerceAtLeast(dp(120))
+                weight = 0f
+            }
+            panelFullscreen = false
+        }
+        findViewById<ImageButton>(R.id.panelFullscreen).apply {
+            setImageResource(if (panelFullscreen) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
+            contentDescription = getString(if (panelFullscreen) R.string.console_fullscreen_exit else R.string.console_fullscreen)
+        }
+    }
+
+    private fun pickConsoleLang() {
+        val labels = ConsoleLang.langs.map { it.label + " — " + it.name }.toTypedArray()
+        val checked = ConsoleLang.langs.indexOfFirst { it.id == consoleLang }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.console_lang)
+            .setSingleChoiceItems(labels, checked) { dlg, which ->
+                consoleLang = ConsoleLang.langs[which].id
+                prefs.consoleLang = consoleLang
+                applyConsoleLangChrome()
+                renderConsole()
+                preview?.let { applyPreviewLang(it) }
+                dlg.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun applyConsoleLangChrome() {
+        findViewById<Button>(R.id.panelLang).text = ConsoleLang.langs.first { it.id == consoleLang }.label
+        findViewById<Button>(R.id.tabConsole).text = ConsoleLang.chrome("console", consoleLang)
+        findViewById<Button>(R.id.tabPreview).text = ConsoleLang.chrome("preview", consoleLang)
+        consoleInput.hint = ConsoleLang.chrome("input", consoleLang)
+        findViewById<Button>(R.id.consoleSend).text = ConsoleLang.chrome("send", consoleLang)
+    }
+
+    private fun renderConsole() {
+        if (consoleLang == "ru") {
+            consoleText.setText(consoleBuf, TextView.BufferType.SPANNABLE)
+        } else {
+            consoleText.text = ConsoleLang.translate(consoleBuf.toString(), consoleLang)
+        }
+        consoleText.setTextIsSelectable(true)
+        if (!consoleText.hasSelection()) {
+            consoleScroll.post { consoleScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
+    private fun applyPreviewLang(w: WebView) {
+        val lang = consoleLang
+        val js = """
+            (function(){
+              function go(){
+                if(!window.StrokaI18n) return;
+                try { window.StrokaI18n.enablePreviewBar(document); } catch(e) {}
+                window.StrokaI18n.setLang(${jsonQuote(lang)}, document);
+                var sel = document.getElementById('loglang');
+                if (sel) sel.value = ${jsonQuote(lang)};
+              }
+              if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
+            })();
+        """.trimIndent()
+        w.evaluateJavascript(js, null)
+    }
+
+    private fun jsonQuote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 
     private fun appendConsole(s: String, kind: Kind) {
@@ -1148,11 +1256,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         }
         if (color != 0) consoleBuf.setSpan(ForegroundColorSpan(color), start, consoleBuf.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         if (consoleBuf.length > 300_000) consoleBuf.delete(0, consoleBuf.length - 200_000)
-        consoleText.setText(consoleBuf, TextView.BufferType.SPANNABLE)
-        consoleText.setTextIsSelectable(true)
-        if (!consoleText.hasSelection()) {
-            consoleScroll.post { consoleScroll.fullScroll(View.FOCUS_DOWN) }
-        }
+        renderConsole()
     }
 
     private fun sendInput() {
@@ -1348,7 +1452,11 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         w.settings.allowContentAccess = true
         w.settings.builtInZoomControls = true
         w.settings.displayZoomControls = false
-        w.webViewClient = object : WebViewClient() {}
+        w.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String?) {
+                applyPreviewLang(view)
+            }
+        }
         w.addJavascriptInterface(StrokaJs(), "Stroka")
         w.webChromeClient = object : WebChromeClient() {
             override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
@@ -1428,7 +1536,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     /** Консоль прямо в предпросмотре: console.log/warn/error и ошибки страницы видны под страницей. */
     private fun withLiveConsole(html: String): String {
         if (!prefs.previewConsole) return html
-        val js = """<script>(function(){var b,l;function box(){if(b)return;b=document.createElement('div');b.id='__stroka_console';b.style.cssText='position:fixed;left:0;right:0;bottom:0;max-height:32%;overflow:auto;font:12px monospace;background:rgba(20,20,20,.92);color:#ddd;z-index:2147483647;border-top:1px solid #555';var h=document.createElement('div');h.textContent='консоль ✕';h.style.cssText='padding:2px 6px;color:#9ab;cursor:pointer';h.onclick=function(){b.style.display='none'};b.appendChild(h);l=document.createElement('div');b.appendChild(l);(document.body||document.documentElement).appendChild(b)}
+        val js = """<script>(function(){var b,l,full=false;function box(){if(b)return;b=document.createElement('div');b.id='__stroka_console';b.style.cssText='position:fixed;left:0;right:0;bottom:0;max-height:32%;overflow:auto;font:12px monospace;background:rgba(20,20,20,.92);color:#ddd;z-index:2147483647;border-top:1px solid #555';var h=document.createElement('div');h.style.cssText='padding:2px 6px;color:#9ab;display:flex;gap:8px;align-items:center';var t=document.createElement('span');t.textContent='консоль';h.appendChild(t);var fbtn=document.createElement('button');fbtn.textContent='на весь экран';fbtn.style.cssText='margin-left:auto;border:0;background:#243040;color:#fff;border-radius:8px;padding:2px 8px';fbtn.onclick=function(){full=!full;b.style.maxHeight=full?'100%':'32%';b.style.top=full?'0':'auto';fbtn.textContent=full?'свернуть':'на весь экран'};h.appendChild(fbtn);var x=document.createElement('span');x.textContent='✕';x.style.cursor='pointer';x.onclick=function(){b.style.display='none'};h.appendChild(x);b.appendChild(h);l=document.createElement('div');b.appendChild(l);(document.body||document.documentElement).appendChild(b)}
 function add(c,a){try{box();b.style.display='block';var d=document.createElement('div');d.style.cssText='padding:1px 6px;white-space:pre-wrap;color:'+c;d.textContent=Array.prototype.map.call(a,function(x){if(typeof x==='string')return x;try{return JSON.stringify(x)}catch(e){return String(x)}}).join(' ');l.appendChild(d);b.scrollTop=b.scrollHeight}catch(e){}}
 ['log','info','warn','error'].forEach(function(k){var o=console[k];console[k]=function(){o.apply(console,arguments);var a=arguments;var f=function(){add(k==='error'?'#f88':k==='warn'?'#fd6':'#ddd',a)};document.body?f():addEventListener('DOMContentLoaded',f)}});
 addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка: '+e.message+(e.lineno?' (стр. '+e.lineno+')':'')])};document.body?f():addEventListener('DOMContentLoaded',f)});})();</script>"""
