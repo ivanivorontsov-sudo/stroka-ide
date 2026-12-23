@@ -147,4 +147,73 @@ class LivePreviewBuildTest {
         assertTrue("explicit chat picker button must exist", xml.contains("android:id=\"@+id/aiChooseThreadBtn\""))
         assertTrue("new chat button must exist", xml.contains("android:id=\"@+id/aiNewThreadBtn\""))
     }
+    @Test
+    fun ponWwwLiveCompilesAndExportsCalcAcrossSwitches() {
+        val root = projectRoot()
+        val yadro = File(root, "app/src/main/assets/ponyatny/yadro.js").readText(Charsets.UTF_8)
+        val std = File(root, "app/src/main/assets/ponyatny/std.js").readText(Charsets.UTF_8)
+        val rtDir = File(root, "app/src/main/assets/runtime")
+        val runtime = linkedMapOf(
+            "index.html" to File(rtDir, "index.html").readBytes(),
+            "runtime.js" to File(rtDir, "runtime.js").readBytes(),
+            "shell.js" to File(rtDir, "shell.js").readBytes(),
+            "grafika.js" to File(rtDir, "grafika.js").readBytes(),
+            "grafika3d.js" to File(rtDir, "grafika3d.js").readBytes(),
+            "i18n.js" to File(rtDir, "i18n.js").readBytes()
+        )
+        val live = PonLiveAssets(yadro, std, runtime)
+        val calcCode = """
+            функция сложить(а, б)
+                верни а + б
+            конец
+            функция вычесть(а, б)
+                верни а - б
+            конец
+            функция умножить(а, б)
+                верни а * б
+            конец
+            функция разделить(а, б)
+                верни а / б
+            конец
+        """.trimIndent()
+        val www1 = OneFileBuild.ponWwwLive(calcCode, "калькулятор", live, CompileEnv(), "калькулятор.pon")
+        val prog1 = String(www1["program.js"]!!, Charsets.UTF_8)
+        assertTrue(prog1.contains("mode:\"calc\""))
+        assertTrue(prog1.contains("PonyatnyYadro.compile("))
+
+        // Переключение на другой файл на «Понятном» подряд
+        val secondCode = "печать(\"второй файл\")"
+        val www2 = OneFileBuild.ponWwwLive(secondCode, "второй", live, CompileEnv(), "второй.pon")
+        val prog2 = String(www2["program.js"]!!, Charsets.UTF_8)
+        assertTrue(prog2.contains("mode:\"auto\""))
+        assertTrue(prog2.contains("второй файл"))
+        assertFalse(prog2.contains("сложить"))
+
+        // Проверка реального исполнения program.js + yadro.js в Node.js
+        val work = File(System.getProperty("java.io.tmpdir"), "stroka-pon-live-test-" + System.nanoTime()).apply { mkdirs() }
+        try {
+            File(work, "yadro.js").writeText(yadro, Charsets.UTF_8)
+            File(work, "program.js").writeText(prog1, Charsets.UTF_8)
+            val runner = File(work, "check.cjs")
+            val d = "$"
+            runner.writeText(
+                "globalThis.window = globalThis;\n" +
+                "globalThis.PonyatnyYadro = require('./yadro.js');\n" +
+                "require('./program.js');\n" +
+                "const R = PonyatnyYadro.makeRuntime({ write: () => {}, writeErr: () => {}, feature: () => {}, ask: () => '' });\n" +
+                "window.__strokaMain(R);\n" +
+                "const sum = window['" + d + "сложить'](7, 5);\n" +
+                "const mul = window['" + d + "умножить'](6, 4);\n" +
+                "if (sum !== 12 || mul !== 24) { process.exit(2); }\n" +
+                "console.log('CALC_OK:' + sum + ':' + mul);\n",
+                Charsets.UTF_8
+            )
+            val p = ProcessBuilder("node", runner.absolutePath).directory(work).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            assertEquals("Node execution failed: $out", 0, p.waitFor())
+            assertTrue("Expected CALC_OK:12:24, got: $out", out.contains("CALC_OK:12:24"))
+        } finally {
+            work.deleteRecursively()
+        }
+    }
 }

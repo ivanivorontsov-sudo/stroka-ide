@@ -7,7 +7,35 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.File
 import java.nio.charset.StandardCharsets
 
+class PonLiveAssets(
+    val yadroText: String,
+    val stdText: String,
+    val runtime: Map<String, ByteArray>
+)
+
 object BuildCoordinator {
+    @Volatile private var cachedPonLive: PonLiveAssets? = null
+
+    /** Лёгкие ассеты только для живого предпросмотра «Понятного» (<1 МБ, кэшируются в памяти без android.jar и .exe-шаблонов). */
+    fun preparePonLive(ctx: Context): PonLiveAssets {
+        cachedPonLive?.let { return it }
+        val runtime = linkedMapOf(
+            "index.html" to assetBytes(ctx, "runtime/index.html"),
+            "runtime.js" to assetBytes(ctx, "runtime/runtime.js"),
+            "shell.js" to assetBytes(ctx, "runtime/shell.js"),
+            "grafika.js" to assetBytes(ctx, "runtime/grafika.js"),
+            "grafika3d.js" to assetBytes(ctx, "runtime/grafika3d.js"),
+            "i18n.js" to assetBytes(ctx, "runtime/i18n.js")
+        )
+        val built = PonLiveAssets(
+            yadroText = yadroJs(ctx),
+            stdText = try { assetText(ctx, "ponyatny/std.js") } catch (_: Exception) { "" },
+            runtime = runtime
+        )
+        cachedPonLive = built
+        return built
+    }
+
     fun assetText(ctx: Context, path: String): String =
         ctx.assets.open(path).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
 

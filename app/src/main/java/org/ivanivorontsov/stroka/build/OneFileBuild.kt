@@ -330,6 +330,25 @@ object OneFileBuild {
         return www
     }
 
+    /** Мгновенная сборка оболочки «Понятного» для живого предпросмотра (компиляция в самом preview WebView). */
+    fun ponWwwLive(
+        source: String,
+        label: String,
+        live: PonLiveAssets,
+        env: CompileEnv = CompileEnv(),
+        fileName: String = "main.pon"
+    ): Map<String, ByteArray> {
+        val withStd = if (live.stdText.isBlank()) env else CompileEnv(env.fileName, StdLibs.parse(live.stdText) + env.std, env.projectFiles, env.projectRoot, env.cacheDir, env.allowDownload, env.log, env.resources)
+        val prepared = LibResolver.preparePonyatny(source, withStd)
+        val mode = PonyatnyJs.detectMode(source, "")
+        val previews = buildCodePreviews(source, fileName)
+        val www = HashMap<String, ByteArray>(live.runtime)
+        www["yadro.js"] = live.yadroText.toByteArray(Charsets.UTF_8)
+        www["program.js"] = PonyatnyJs.wrapLive(source, label, mode, prepared, previews).toByteArray(Charsets.UTF_8)
+        for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
+        return www
+    }
+
     /** «Понятный» → машинный код x86-64: .exe для Windows или исполняемый файл Linux, без Node.js и QuickJS. */
     fun buildNative(source: String, target: String, assets: BuildAssets, out: File, log: (String) -> Unit = {}, env: CompileEnv = CompileEnv()): File {
         if (assets.nativText.isBlank()) throw BuildException("В этой сборке Строки нет нативного компилятора «Понятного».")

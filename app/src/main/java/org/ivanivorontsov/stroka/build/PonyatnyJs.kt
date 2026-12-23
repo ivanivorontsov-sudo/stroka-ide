@@ -27,6 +27,41 @@ object PonyatnyJs {
         return "window.__STROKA__={title:$t,mode:$m,codePreviews:$previewsJson};\nwindow.__strokaMain=function(__R){\ntry{\n$js\n}finally{\n$exports}\n};\n"
     }
 
+    /**
+     * Обёртка program.js для мгновенного живого предпросмотра: компиляция «Понятного»
+     * выполняется прямо внутри preview WebView (yadro.js уже загружен в index.html),
+     * без создания отдельного фонового WebView и без блокировки io-потока.
+     */
+    fun wrapLive(
+        source: String,
+        title: String,
+        mode: String,
+        env: CompileEnv = CompileEnv(),
+        codePreviews: Map<String, String> = emptyMap()
+    ): String {
+        val t = json(title)
+        val m = json(mode)
+        val previewsJson = if (codePreviews.isEmpty()) "{}" else codePreviews.entries.joinToString(",", "{", "}") { (k, v) ->
+            "${json(k)}:${json(v)}"
+        }
+        val stdJson = JsonTxt.objectOf(env.std)
+        val filesJson = JsonTxt.objectOf(env.projectFiles)
+        val srcJson = JsonTxt.quote(source)
+        val fileJson = json(env.fileName)
+        return "window.__STROKA__={title:$t,mode:$m,codePreviews:$previewsJson};\n" +
+            "var STROKA_STD=$stdJson;\n" +
+            "var STROKA_FILES=$filesJson;\n" +
+            resolverJs() + "\n" +
+            "window.__strokaMain=function(__R){\n" +
+            "  var __js=PonyatnyYadro.compile($srcJson,{file:$fileJson,resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);}});\n" +
+            "  var __re=/^(?:__R\\.L = \\d+; )?function ([$][\\w\\u0400-\\u04FF_$]*)\\s*\\(/gm,__m,__ex=[];\n" +
+            "  while((__m=__re.exec(__js))!==null){if(__ex.indexOf(__m[1])<0)__ex.push(__m[1]);}\n" +
+            """  var __exp=__ex.map(function(n){return 'try{if(typeof '+n+'==="function")window['+JSON.stringify(n)+']='+n+';}catch(__e){}';}).join('\n');""" + "\n" +
+            "  var __fn=new Function('__R','try{\\n'+__js+'\\n}finally{\\n'+__exp+'\\n}');\n" +
+            "  __fn(__R);\n" +
+            "};\n"
+    }
+
     fun compile(source: String, yadroSource: String, env: CompileEnv = CompileEnv()): String {
         if (yadroSource.isBlank()) throw BuildException("Не найден компилятор «Понятный».")
         val prepared = LibResolver.preparePonyatny(source, env)
@@ -171,8 +206,10 @@ try {
             try {
                 val web = WebView(app)
                 web.settings.javaScriptEnabled = true
+                val ran = java.util.concurrent.atomic.AtomicBoolean(false)
                 web.webViewClient = object : android.webkit.WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
+                        if (!ran.compareAndSet(false, true)) return
                         val expr = "(function(){try{return " + okExpr + ";}catch(e){return {ok:false,err:String(e&&e.message?e.message:e)};}})()"
                         web.evaluateJavascript(expr) { raw ->
                             try {

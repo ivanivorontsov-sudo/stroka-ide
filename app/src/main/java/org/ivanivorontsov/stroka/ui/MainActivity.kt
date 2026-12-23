@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private var current = -1
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
+    private val previewIo = Executors.newSingleThreadExecutor()
     private val gitIo = Executors.newSingleThreadExecutor()
     private var suppressTabEvents = false
     private val consoleBuf = SpannableStringBuilder()
@@ -1654,6 +1655,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         w.settings.allowContentAccess = true
         w.settings.builtInZoomControls = true
         w.settings.displayZoomControls = false
+        w.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         w.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView, url: String?) {
                 applyPreviewLang(view)
@@ -1776,6 +1778,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
 
     private fun loadPreview(target: Doc) {
         val w = ensurePreview()
+        w.stopLoading()
         val base = (target.ref as? DocRef.Local)?.let { "file://" + File(it.path).parent + "/" }
         val html = if (target.lang == Lang.MARKDOWN) MarkdownHtml.render(target.text, isNight()) else withLiveConsole(target.text)
         panelStatus.text = "Просмотр: ${target.name}"
@@ -2143,10 +2146,10 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         showPanel(true)
         panelStatus.text = "«Понятный»: компиляция…"
         val env = doc?.let { compileEnvFor(it) } ?: CompileEnv()
-        io.execute {
+        previewIo.execute {
             try {
-                val assets = BuildCoordinator.prepare(this)
-                val files = OneFileBuild.ponWww(code, name.substringBeforeLast('.'), assets, env, name)
+                val liveAssets = BuildCoordinator.preparePonLive(this)
+                val files = OneFileBuild.ponWwwLive(code, name.substringBeforeLast('.'), liveAssets, env, name)
                 val dir = File(cacheDir, "pon-live-$seq").apply { deleteRecursively(); mkdirs() }
                 cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("pon-live") && f != dir }?.forEach { it.deleteRecursively() }
                 for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs(); writeBytes(b) }
@@ -2156,7 +2159,9 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     previewOwnerKey = ownerKey
                     livePon = true
                     showPanel(true)
-                    ensurePreview().loadUrl("file://" + File(dir, "index.html").absolutePath)
+                    val w = ensurePreview()
+                    w.stopLoading()
+                    w.loadUrl("file://" + File(dir, "index.html").absolutePath)
                     panelStatus.text = "«Понятный»: $name (интерактивно)"
                 }
             } catch (e: Throwable) {
