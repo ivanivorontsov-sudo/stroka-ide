@@ -54,6 +54,25 @@
             android:paddingStart="8dp"
             android:textAppearance="@style/TextAppearance.Material3.BodySmall" />
 
+        <Button
+            android:id="@+id/panelLang"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:minWidth="48dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:text="RU"
+            android:contentDescription="Язык предпросмотра консоли" />
+
+        <ImageButton
+            android:id="@+id/panelFullscreen"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Развернуть консоль на весь экран"
+            android:src="@drawable/ic_fullscreen" />
+
         <TextView
             android:id="@+id/panelCollapse"
             android:layout_width="44dp"

@@ -17,7 +17,13 @@ button{appearance:none;border:0;border-radius:14px;padding:16px 0;font-size:1.25
 button.op{background:var(--op)}
 button.eq{background:var(--acc);color:#fff;font-weight:700}
 button:active{filter:brightness(1.2)}
-#log{background:var(--card);border-radius:16px;padding:14px;min-height:120px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:.95rem}
+#logbar{display:none;align-items:center;gap:8px;margin:0 0 8px;color:var(--muted);font-size:.9rem}
+#logbar.visible{display:flex}
+#logbar button,#logbar select{appearance:none;border:0;border-radius:10px;padding:6px 10px;font-size:.85rem;background:var(--key);color:var(--ink)}
+#log{display:none;background:var(--card);border-radius:16px;padding:14px;white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:.95rem}
+#log.has-output{display:block}
+#log.fullscreen{position:fixed;inset:0;z-index:40;border-radius:0;padding:56px 16px 16px;overflow:auto;background:var(--bg)}
+#logbar.fullscreen{position:fixed;top:0;left:0;right:0;z-index:41;margin:0;padding:10px 16px;background:var(--card)}
 .err{color:var(--err)}
 #promptrow{display:none;gap:8px;margin-top:10px}
 #promptrow input{flex:1;border-radius:12px;border:0;padding:12px;font-size:1rem}
@@ -36,13 +42,24 @@ button:active{filter:brightness(1.2)}
   </div>
 </section>
 <section id="outwrap">
-  <div id="log"></div>
+  <div id="logbar">
+    <span id="logtitle">Консоль</span>
+    <select id="loglang" aria-label="Язык консоли">
+      <option value="ru">RU</option>
+      <option value="en">EN</option>
+      <option value="pl">PL</option>
+      <option value="es">ES</option>
+    </select>
+    <button type="button" id="logfull">На весь экран</button>
+  </div>
+  <div id="log" hidden></div>
   <div id="promptrow"><input id="promptin" placeholder="Ввод"><button id="promptok">ОК</button></div>
 </section>
 <script src="yadro.js"></script>
 <script src="grafika.js"></script>
 <script src="grafika3d.js"></script>
 <script src="runtime.js"></script>
+<script src="i18n.js"></script>
 <script src="program.js"></script>
 <script src="shell.js"></script>
 </body>

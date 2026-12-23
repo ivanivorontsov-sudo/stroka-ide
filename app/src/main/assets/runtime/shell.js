@@ -1,18 +1,62 @@
 (function () {
   var title = document.getElementById("title");
   var logEl = document.getElementById("log");
+  var logBar = document.getElementById("logbar");
+  var logFull = document.getElementById("logfull");
+  var logLang = document.getElementById("loglang");
   var calc = document.getElementById("calc");
   var screen = document.getElementById("screen");
   var meta = window.__STROKA__ || { title: "Программа", mode: "auto" };
+  var lines = [];
+  var fullscreen = false;
   title.textContent = meta.title || "Программа";
-  function log(s, err) {
-    var t = document.createTextNode(s + "\n");
-    var d = document.createElement("span");
-    if (err) d.className = "err";
-    d.appendChild(t);
-    logEl.appendChild(d);
+
+  function i18n() { return window.StrokaI18n; }
+  function lang() { return i18n() ? i18n().current() : "ru"; }
+  function tr(s) { return i18n() ? i18n().translate(s, lang()) : s; }
+
+  function renderLog() {
+    logEl.textContent = "";
+    for (var i = 0; i < lines.length; i++) {
+      var d = document.createElement("span");
+      if (lines[i].err) d.className = "err";
+      d.appendChild(document.createTextNode(tr(lines[i].text) + "\n"));
+      logEl.appendChild(d);
+    }
     logEl.scrollTop = logEl.scrollHeight;
   }
+
+  function showLog() {
+    logEl.hidden = false;
+    logEl.classList.add("has-output");
+    if (logBar) logBar.classList.add("visible");
+  }
+
+  function setFullscreen(on) {
+    fullscreen = !!on;
+    logEl.classList.toggle("fullscreen", fullscreen);
+    if (logBar) logBar.classList.toggle("fullscreen", fullscreen);
+    if (logFull) {
+      logFull.setAttribute("data-full", fullscreen ? "1" : "0");
+      logFull.textContent = tr(fullscreen ? "Свернуть" : "На весь экран");
+    }
+  }
+
+  function log(s, err) {
+    lines.push({ text: String(s), err: !!err });
+    showLog();
+    renderLog();
+  }
+
+  window.StrokaShell = {
+    relanguage: function () { renderLog(); if (logFull) logFull.textContent = tr(fullscreen ? "Свернуть" : "На весь экран"); }
+  };
+
+  if (logFull) logFull.onclick = function () { setFullscreen(!fullscreen); };
+  if (logLang) logLang.onchange = function () {
+    if (i18n()) i18n().setLang(logLang.value, document);
+  };
+
   var Y = window.PonyatnyYadro;
   var io = window.StrokaRuntime.makeIo(log);
   var R = Y ? Y.makeRuntime(io) : null;
@@ -30,6 +74,7 @@
   } catch (e) {
     var __m = window.StrokaRuntime.showErr(e, R); if (__m) log(__m, true);
   }
+  if (i18n() && lang() !== "ru") i18n().apply(document, lang());
   if (meta.mode === "calc" || (meta.mode === "auto" && hasCalc())) {
     calc.hidden = false;
     var cur = "0", acc = null, op = null, fresh = true;

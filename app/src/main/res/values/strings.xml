@@ -18,6 +18,9 @@
     <string name="close_tab">Закрыть вкладку</string>
     <string name="console">Консоль</string>
     <string name="preview">Просмотр</string>
+    <string name="console_fullscreen">Развернуть консоль на весь экран</string>
+    <string name="console_fullscreen_exit">Свернуть консоль с полного экрана</string>
+    <string name="console_lang">Язык предпросмотра консоли</string>
     <string name="stop">Остановить</string>
     <string name="clear">Очистить</string>
     <string name="copy_console">Копировать</string>

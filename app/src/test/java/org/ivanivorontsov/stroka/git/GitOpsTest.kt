@@ -21,6 +21,16 @@ class GitOpsTest {
     private var server: Process? = null
 
     @Before fun setUp() { tmp = Files.createTempDirectory("stroka-git").toFile() }
+
+    /** JGit 5.13 не понимает gpg.format=ssh из окружения агента — для тестовых репозиториев подпись выключаем. */
+    private fun ready(dir: File) {
+        Git.open(dir).use { git ->
+            val cfg = git.repository.config
+            cfg.setString("gpg", null, "format", "openpgp")
+            cfg.setBoolean("commit", null, "gpgsign", false)
+            cfg.save()
+        }
+    }
     @After fun tearDown() { server?.destroy(); tmp.deleteRecursively() }
 
     private fun bare(name: String): File {
@@ -34,11 +44,13 @@ class GitOpsTest {
         val remote = bare("remote")
         val a = File(tmp, "a"); val b = File(tmp, "b")
         ops.init(a, null)
+        ready(a)
         Git.open(a).use { it.remoteAdd().setName("origin").setUri(org.eclipse.jgit.transport.URIish(remote.toURI().toString())).call() }
         File(a, "привет.pon").writeText("пиши \"Привет\"\n")
         ops.commit(a, "Первый коммит", me)
         ops.push(a, me)
         ops.clone(remote.toURI().toString(), b, me)
+        ready(b)
         assertEquals("пиши \"Привет\"\n", File(b, "привет.pon").readText())
         val author = Git.open(b).use { it.log().call().first().authorIdent }
         assertEquals("Тестер", author.name)
@@ -99,6 +111,7 @@ class GitOpsTest {
         val url = "http://127.0.0.1:$port/demo.git"
         val a = File(tmp, "ha")
         ops.init(a, url)
+        ready(a)
         File(a, "main.py").writeText("print('hi')\n")
         ops.commit(a, "init", me)
         try { ops.push(a, me); fail() } catch (e: IllegalStateException) { assertTrue(e.message!!.contains("токен")) }
@@ -107,6 +120,7 @@ class GitOpsTest {
         ops.push(a, good)
         val c = File(tmp, "hc")
         ops.clone(url, c, good)
+        ready(c)
         assertEquals("print('hi')\n", File(c, "main.py").readText())
         File(c, "main.py").writeText("print('hello')\n"); ops.commit(c, "edit", good); ops.push(c, good)
         ops.pull(a, good)

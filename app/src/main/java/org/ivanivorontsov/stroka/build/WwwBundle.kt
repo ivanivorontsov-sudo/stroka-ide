@@ -14,6 +14,8 @@ object WwwBundle {
             "runtime.js" to need(File(runtimeDir, "runtime.js")),
             "shell.js" to need(File(runtimeDir, "shell.js")),
             "grafika.js" to need(File(runtimeDir, "grafika.js")),
+            "grafika3d.js" to need(File(runtimeDir, "grafika3d.js")),
+            "i18n.js" to need(File(runtimeDir, "i18n.js")),
             "yadro.js" to need(yadroJs),
             "program.js" to programJs.toByteArray(Charsets.UTF_8)
         )

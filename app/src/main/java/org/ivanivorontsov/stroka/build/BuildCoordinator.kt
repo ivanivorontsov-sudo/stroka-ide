@@ -78,7 +78,8 @@ object BuildCoordinator {
             "runtime.js" to assetBytes(ctx, "runtime/runtime.js"),
             "shell.js" to assetBytes(ctx, "runtime/shell.js"),
             "grafika.js" to assetBytes(ctx, "runtime/grafika.js"),
-            "grafika3d.js" to assetBytes(ctx, "runtime/grafika3d.js")
+            "grafika3d.js" to assetBytes(ctx, "runtime/grafika3d.js"),
+            "i18n.js" to assetBytes(ctx, "runtime/i18n.js")
         )
         val libDir = extractLibs(ctx, File(ctx.filesDir, "libs"))
         return BuildAssets(
@@ -122,7 +123,8 @@ object BuildCoordinator {
                 "runtime.js" to File(runtimeDir, "runtime.js").readBytes(),
                 "shell.js" to File(runtimeDir, "shell.js").readBytes(),
                 "grafika.js" to File(runtimeDir, "grafika.js").readBytes(),
-                "grafika3d.js" to File(runtimeDir, "grafika3d.js").readBytes()
+                "grafika3d.js" to File(runtimeDir, "grafika3d.js").readBytes(),
+                "i18n.js" to File(runtimeDir, "i18n.js").readBytes()
             ),
             mainJava = File(root, "app/src/main/assets/toolchain/Main.java").readText(Charsets.UTF_8),
             userKey = key,

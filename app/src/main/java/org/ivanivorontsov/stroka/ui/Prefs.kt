@@ -46,6 +46,10 @@ class Prefs(ctx: Context) {
         get() = sp.getInt("panel_height", 0)
         set(v) = sp.edit().putInt("panel_height", v).apply()
 
+    var consoleLang: String
+        get() = sp.getString("console_lang", "ru") ?: "ru"
+        set(v) = sp.edit().putString("console_lang", v).apply()
+
     var safRoots: List<String>
         get() = (sp.getString("saf_roots", "") ?: "").split('\n').filter { it.isNotBlank() }
         set(v) = sp.edit().putString("saf_roots", v.joinToString("\n")).apply()
