@@ -14,6 +14,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -49,6 +52,8 @@ class AiChatActivity : AppCompatActivity() {
     private lateinit var chatScroll: ScrollView
     private lateinit var inputRow: View
     private lateinit var diagnoseBtn: MaterialButton
+    private lateinit var chooseThreadBtn: MaterialButton
+    private lateinit var newThreadBtn: MaterialButton
     private lateinit var store: AiChatStore
     private var threads = mutableListOf<AiChatThread>()
     private lateinit var thread: AiChatThread
@@ -69,7 +74,17 @@ class AiChatActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_ai_chat)
+        val root = findViewById<View>(R.id.aiRoot)
         val bar = findViewById<MaterialToolbar>(R.id.aiToolbar)
+        val barTop = bar.paddingTop
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            bar.updatePadding(top = barTop + bars.top)
+            v.updatePadding(left = bars.left, right = bars.right, bottom = maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(root)
         bar.setNavigationOnClickListener { finish() }
         bar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -94,6 +109,8 @@ class AiChatActivity : AppCompatActivity() {
         chatScroll = findViewById(R.id.aiScroll)
         inputRow = findViewById(R.id.aiInputRow)
         diagnoseBtn = findViewById(R.id.aiDiagnose)
+        chooseThreadBtn = findViewById(R.id.aiChooseThreadBtn)
+        newThreadBtn = findViewById(R.id.aiNewThreadBtn)
 
         fileName = intent.getStringExtra(EXTRA_NAME) ?: "проект"
         langName = intent.getStringExtra(EXTRA_LANG) ?: "текст"
@@ -138,6 +155,8 @@ class AiChatActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.aiWebUse).setOnClickListener { useCurrentWebChat() }
         findViewById<MaterialButton>(R.id.aiWebDone).setOnClickListener { hideBrowser() }
         diagnoseBtn.setOnClickListener { diagnoseWebInterface() }
+        chooseThreadBtn.setOnClickListener { chooseThread() }
+        newThreadBtn.setOnClickListener { newThread() }
         send.setOnClickListener { turn() }
         applyBtn.setOnClickListener { confirmAndApply() }
         updateControls()
@@ -166,7 +185,9 @@ class AiChatActivity : AppCompatActivity() {
         val menu = findViewById<MaterialToolbar>(R.id.aiToolbar).menu
         menu.findItem(R.id.aiProviderMenu)?.isVisible = true
         menu.findItem(R.id.aiLoginMenu)?.isVisible = web
-        menu.findItem(R.id.aiChooseThread)?.isVisible = threads.size > 1
+        menu.findItem(R.id.aiChooseThread)?.isVisible = true
+        val provLabel = if (thread.providerId == "api") "API" else AiWebChat.providers.firstOrNull { it.id == thread.providerId }?.name ?: thread.providerId
+        chooseThreadBtn.text = "$provLabel · ${thread.title} ▾"
         menu.findItem(R.id.aiNewThread)?.isVisible = true
         if (web) {
             provider = AiWebChat.providers.firstOrNull { it.id == thread.providerId }
@@ -203,17 +224,22 @@ class AiChatActivity : AppCompatActivity() {
     private fun chooseThread() {
         val choices = threads.sortedByDescending { it.updatedAt }
         if (choices.isEmpty()) return
-        val labels = choices.map { t ->
+        val labels = (choices.map { t ->
             val providerName = if (t.providerId == "api") "API" else AiWebChat.providers.firstOrNull { it.id == t.providerId }?.name ?: t.providerId
-            "$providerName · ${t.title} · ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(t.updatedAt))}"
-        }.toTypedArray()
-        MaterialAlertDialogBuilder(this).setTitle("Выбрать чат")
+            val mark = if (t.id == thread.id) "● " else ""
+            "$mark$providerName · ${t.title} · ${java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(t.updatedAt))}"
+        } + listOf("+ Новый отдельный чат")).toTypedArray()
+        MaterialAlertDialogBuilder(this).setTitle("Отдельные чаты (без общей персонализации)")
             .setItems(labels) { _, which ->
-                thread = choices[which]
-                provider = AiWebChat.providers.firstOrNull { it.id == thread.providerId }
-                restoreThread()
-                if (thread.providerId != "api" && thread.url.isNotBlank()) loadWebPage(thread.url)
-                updateControls()
+                if (which == choices.size) {
+                    newThread()
+                } else {
+                    thread = choices[which]
+                    provider = AiWebChat.providers.firstOrNull { it.id == thread.providerId }
+                    restoreThread()
+                    if (thread.providerId != "api" && thread.url.isNotBlank()) loadWebPage(thread.url)
+                    updateControls()
+                }
             }.setNegativeButton("Отмена", null).show()
     }
 
@@ -567,6 +593,8 @@ class AiChatActivity : AppCompatActivity() {
 
     private fun setBusy(busy: Boolean) {
         send.isEnabled = !busy
+        chooseThreadBtn.isEnabled = !busy
+        newThreadBtn.isEnabled = !busy
         val menu = findViewById<MaterialToolbar>(R.id.aiToolbar).menu
         menu.findItem(R.id.aiNewThread)?.isEnabled = !busy
         menu.findItem(R.id.aiChooseThread)?.isEnabled = !busy

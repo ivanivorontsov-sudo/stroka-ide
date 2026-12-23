@@ -145,6 +145,9 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private val consoleBuf = SpannableStringBuilder()
     private var preview: WebView? = null
     private var previewDoc: Doc? = null
+    private var previewOwnerKey: String? = null
+    private var suppressPanelTabEvents = false
+    private val liveRunSeq = java.util.concurrent.atomic.AtomicInteger(0)
     private lateinit var python: PythonRunner
     private lateinit var js: JsRunner
     private lateinit var jvm: org.ivanivorontsov.stroka.run.JvmRunner
@@ -724,6 +727,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         updateTitle()
         if (findBar.visibility == View.VISIBLE) scheduleFind()
         updateCompletions()
+        main.removeCallbacks(previewTask)
+        previewDoc = null
+        livePon = false
+        if (panel.visibility == View.VISIBLE && previewBox.visibility == View.VISIBLE) openPreview()
         if (codePreviewLang != null && panel.visibility == View.VISIBLE && consoleBox.visibility == View.VISIBLE) renderConsole()
     }
 
@@ -770,6 +777,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         }
         docs.removeAt(i)
         if (previewDoc === d) previewDoc = null
+        if (previewOwnerKey == d.ref.key) { previewOwnerKey = null; livePon = false }
         val next = when {
             docs.isEmpty() -> -1
             i == current -> minOf(i, docs.size - 1)
@@ -1061,12 +1069,13 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         findViewById<Button>(R.id.consoleSend).setOnClickListener { sendInput() }
         consoleInput.setOnEditorActionListener { _, a, _ -> if (a == EditorInfo.IME_ACTION_SEND || a == EditorInfo.IME_ACTION_DONE) { sendInput(); true } else false }
         panelTabs.addOnButtonCheckedListener { _, id, checked ->
-            if (!checked) return@addOnButtonCheckedListener
+            if (!checked || suppressPanelTabEvents) return@addOnButtonCheckedListener
             if (panelCollapsed) expandPanel()
             if (id == R.id.tabPreview) {
                 consoleBox.visibility = View.GONE
                 previewBox.visibility = View.VISIBLE
-                if (preview == null) openPreview()
+                val cur = docs.getOrNull(current)
+                if (preview == null || cur == null || previewOwnerKey != cur.ref.key) openPreview()
             } else {
                 consoleBox.visibility = View.VISIBLE
                 previewBox.visibility = View.GONE
@@ -1144,11 +1153,14 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private fun showPanel(preview: Boolean) {
         panel.visibility = View.VISIBLE
         if (panelCollapsed) expandPanel()
-        panelTabs.check(if (preview) R.id.tabPreview else R.id.tabConsole)
-        if (!preview) {
-            consoleBox.visibility = View.VISIBLE
-            previewBox.visibility = View.GONE
+        suppressPanelTabEvents = true
+        try {
+            panelTabs.check(if (preview) R.id.tabPreview else R.id.tabConsole)
+        } finally {
+            suppressPanelTabEvents = false
         }
+        consoleBox.visibility = if (preview) View.GONE else View.VISIBLE
+        previewBox.visibility = if (preview) View.VISIBLE else View.GONE
     }
 
     private fun hidePanel() {
@@ -1312,16 +1324,24 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         if (jvm.isRunning) jvm.provideInput(line)
     }
 
+    private fun stopRunSilent() {
+        if (python.isRunning) python.stop()
+        if (js.isRunning) js.stop()
+        if (jvm.isRunning) jvm.stop()
+    }
+
     private fun runCurrent() {
         val d = docs.getOrNull(current) ?: return
         if (codePreviewLang != null) { codePreviewLang = null; applyCodePreviewChrome() }
         captureEditor(d)
         if (prefs.autosave) saveAllDirty()
+        stopRunSilent()
         val code = d.text
         val cwd = (d.ref as? DocRef.Local)?.let { File(it.path).parent } ?: File(projectsDir, "Песочница").absolutePath
         when (d.lang) {
             Lang.PYTHON -> runPython(code, d.name, cwd)
             Lang.JAVASCRIPT -> runJs(code, d.name)
+            Lang.TYPESCRIPT -> runTypeScript(code, d.name)
             Lang.PONYATNY -> runPonyatny(code, d.name)
             Lang.HTML, Lang.CSS, Lang.MARKDOWN -> openPreview()
             Lang.KOTLIN, Lang.JAVA -> runJvm(d)
@@ -1334,7 +1354,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private fun explainNotRunnable(d: Doc) {
         val why = when (d.lang) {
             Lang.C, Lang.CPP -> "C и C++ на телефоне пока не компилируются: в Строке нет компилятора C. Соберите на компьютере (gcc main.c -o main) или в GitHub Actions (меню → GitHub Actions)."
-            Lang.TYPESCRIPT -> "TypeScript нужно сначала перевести в JavaScript (tsc). Переименуйте файл в .js, если в нём нет типов."
+            Lang.TYPESCRIPT -> "TypeScript запускается напрямую встроенным исполнителем."
             Lang.GDSCRIPT -> "GDScript выполняется только внутри Godot. Откройте проект в Godot 4 на компьютере или в Godot для Android."
             Lang.ASM6502 -> "Ассемблер 6502 собирается dasm на компьютере (dasm game.asm -f3 -ogame.bin) и запускается в эмуляторе Stella."
             else -> if (d.name.endsWith(".kts", true)) "Kotlin Script (.kts) — это сценарий Gradle, а не программа. Для программы создайте .kt с fun main()." else "Файлы «${d.lang.title}» не запускаются: это данные или текст."
@@ -1356,25 +1376,70 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         showUniversalSourcePreview(if (pretty != null) Doc(d.ref, pretty) else d)
     }
 
-    private fun runJvm(d: Doc) {
-        if (python.isRunning || js.isRunning || jvm.isRunning) { toast("Программа уже выполняется"); return }
+    private fun renderLiveOutputPreview(doc: Doc, subtitle: String, body: String, running: Boolean = false) {
+        previewOwnerKey = doc.ref.key
+        showPanel(true)
+        val escTitle = "${doc.lang.title} · ${doc.name}".replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val escSub = subtitle.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val escBody = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val html = """
+            <!doctype html>
+            <html><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              body{margin:0;padding:16px;background:#0f172a;color:#e2e8f0;font:14px sans-serif}
+              .tag{color:#93c5fd;font-weight:600;margin-bottom:6px}
+              .sub{color:#94a3b8;font-size:12px;margin-bottom:12px}
+              pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#020617;padding:14px;border-radius:12px;line-height:1.5;font-family:monospace;min-height:80px}
+              .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;margin-left:8px;background:${if (running) "#1d4ed8" else "#15803d"};color:#fff}
+            </style></head><body>
+            <div class="tag">$escTitle<span class="badge">${if (running) "Выполняется…" else "Готово"}</span></div>
+            <div class="sub">$escSub</div>
+            <pre>${escBody.ifEmpty { if (running) "Запуск…" else "(программа не вывела текст)" }}</pre>
+            </body></html>
+        """.trimIndent()
+        ensurePreview().loadDataWithBaseURL("https://stroka.local/", html, "text/html", "utf-8", null)
+    }
+
+    private fun runJvm(d: Doc, showInPreview: Boolean = false) {
+        if (python.isRunning || js.isRunning || jvm.isRunning) { stopRunSilent() }
         when (org.ivanivorontsov.stroka.build.JvmProgram.kind(d.name, d.text)) {
             org.ivanivorontsov.stroka.build.JvmProgram.Kind.ANDROID_ACTIVITY -> {
-                MaterialAlertDialogBuilder(this).setTitle("Приложение Android")
-                    .setMessage("В файле экран Android (Activity). Его нельзя запустить в консоли — соберите APK и установите.")
-                    .setPositiveButton("Собрать APK") { _, _ -> requestBuild("apk") }
-                    .setNegativeButton("Отмена", null).show()
+                if (org.ivanivorontsov.stroka.build.JvmProgram.usesResourceR(d.text)) {
+                    MaterialAlertDialogBuilder(this).setTitle("Экран Android с XML-ресурсами")
+                        .setMessage("Файл использует ресурсы R.* (R.layout / R.id). Живой предпросмотр без сборки поддерживает программный интерфейс Android (LinearLayout, TextView, Button, EditText и др.). Для XML-разметки соберите APK.")
+                        .setPositiveButton("Собрать APK") { _, _ -> requestBuild("apk") }
+                        .setNegativeButton("Отмена", null).show()
+                    if (showInPreview) showUniversalSourcePreview(d)
+                    return
+                }
+                appendConsole("▶ ${d.lang.title.lowercase()} ${d.name} (живой предпросмотр Android UI)\n", Kind.INFO)
+                renderLiveOutputPreview(
+                    d,
+                    "Живой предпросмотр Android-экрана (kotlinc/ECJ → D8 → DexClassLoader) без сборки APK.",
+                    "Открыт экран живого предпросмотра для ${d.name}.\nНажмите «▶» или обновите предпросмотр, чтобы запустить снова.",
+                    running = false
+                )
+                panelStatus.text = "Живой предпросмотр: ${d.name}"
+                LiveJvmActivity.sink = { text, err -> appendConsole(text, if (err) Kind.ERR else Kind.OUT) }
+                LiveJvmActivity.pendingCode = d.text
+                startActivity(Intent(this, LiveJvmActivity::class.java).putExtra(LiveJvmActivity.EXTRA_NAME, d.name))
                 return
             }
             org.ivanivorontsov.stroka.build.JvmProgram.Kind.NONE -> {
-                appendConsole(if (d.lang == Lang.KOTLIN) "ℹ Чтобы запустить файл Kotlin, добавьте fun main() { … }. Для приложения Android нужен класс Activity — тогда соберите APK.\n"
-                    else "ℹ Чтобы запустить файл Java, добавьте public static void main(String[] args). Для приложения Android нужен класс Activity — тогда соберите APK.\n", Kind.INFO)
-                showPanel(false)
+                appendConsole(if (d.lang == Lang.KOTLIN) "ℹ Чтобы запустить файл Kotlin, добавьте fun main() { … } или класс Activity (программный UI запускается в живом предпросмотре без сборки APK).\n"
+                    else "ℹ Чтобы запустить файл Java, добавьте public static void main(String[] args) или класс Activity.\n", Kind.INFO)
+                if (showInPreview) showUniversalSourcePreview(d) else showPanel(false)
                 return
             }
             else -> {}
         }
-        showPanel(false)
+        val liveBuf = StringBuilder()
+        if (showInPreview) {
+            renderLiveOutputPreview(d, "Живой запуск ${d.lang.title} без сборки APK (kotlinc/ECJ → D8 → DexClassLoader).", "Компиляция…", running = true)
+        } else {
+            showPanel(false)
+        }
         hideKeyboard()
         appendConsole("▶ ${d.lang.title.lowercase()} ${d.name}\n", Kind.INFO)
         panelStatus.text = "Компиляция…"
@@ -1383,19 +1448,94 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             override fun onOutput(text: String, error: Boolean) {
                 if (text.startsWith("▶ запуск")) panelStatus.text = "Выполняется…"
                 appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+                if (showInPreview) {
+                    liveBuf.append(text)
+                    renderLiveOutputPreview(d, "Живой запуск ${d.lang.title} без сборки APK.", liveBuf.toString(), running = true)
+                }
             }
             override fun onFinished(code: Int, millis: Long) {
                 inputRow.visibility = View.GONE
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
+                if (showInPreview) {
+                    renderLiveOutputPreview(d, "Завершено: код $code, $millis мс", liveBuf.toString(), running = false)
+                }
             }
         })
     }
 
-    private fun showUniversalSourcePreview(doc: Doc) {
+    private fun runTypeScript(code: String, name: String) {
+        val jsCode = org.ivanivorontsov.stroka.build.TsStripper.strip(code)
+        runJs(jsCode, name)
+    }
+
+    private fun runJsLivePreview(doc: Doc, jsCode: String, title: String) {
+        previewOwnerKey = doc.ref.key
+        previewDoc = null
+        livePon = false
         showPanel(true)
-        consoleBox.visibility = View.GONE
-        previewBox.visibility = View.VISIBLE
+        val escTitle = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val payload = org.json.JSONObject.quote(jsCode)
+        val html = """
+            <!doctype html>
+            <html><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>
+              body{margin:0;padding:12px;background:#0f172a;color:#e2e8f0;font:14px sans-serif}
+              .tag{color:#93c5fd;font-weight:600;margin-bottom:8px}
+              #app{margin-bottom:10px}
+              #canvas{max-width:100%;display:block;border-radius:8px}
+              #out{white-space:pre-wrap;overflow-wrap:anywhere;background:#020617;padding:12px;border-radius:10px;font:13px monospace;line-height:1.45}
+              .err{color:#f87171}
+            </style></head><body>
+            <div class="tag">$escTitle · живой запуск</div>
+            <div id="app"></div>
+            <canvas id="canvas" width="0" height="0"></canvas>
+            <div id="out"></div>
+            <script>
+            (function(){
+              var out = document.getElementById('out');
+              function fmt(v){ if(typeof v==='string') return v; if(v instanceof Error) return v.stack||String(v); try{ var s=JSON.stringify(v,null,2); return s===undefined?String(v):s; }catch(e){ return String(v); } }
+              function add(cls, args){ var d=document.createElement('div'); if(cls) d.className=cls; d.textContent=Array.prototype.map.call(args, fmt).join(' '); out.appendChild(d); }
+              ['log','info','debug','warn','error'].forEach(function(k){ var o=console[k]; console[k]=function(){ if(o) o.apply(console, arguments); add(k==='error'?'err':'', arguments); }; });
+              window.alert = function(m){ add('', [String(m)]); };
+              try { (0, eval)($payload); } catch(e){ add('err', [(e && e.name ? e.name + ': ' : '') + (e && e.message ? e.message : String(e))]); }
+              if (!out.childNodes.length && !document.getElementById('app').innerHTML.trim() && document.getElementById('canvas').width === 0) {
+                add('', ['(программа выполнена без вывода)']);
+              }
+            })();
+            </script></body></html>
+        """.trimIndent()
+        ensurePreview().loadDataWithBaseURL("https://stroka.local/", html, "text/html", "utf-8", null)
+        panelStatus.text = "Живой просмотр: ${doc.name}"
+    }
+
+    private fun showCssStandalonePreview(doc: Doc) {
+        previewOwnerKey = doc.ref.key
+        previewDoc = null
+        livePon = false
+        showPanel(true)
+        val html = """
+            <!doctype html>
+            <html><head><meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>${doc.text}</style>
+            </head><body>
+            <h1>Заголовок (h1)</h1>
+            <p>Пример абзаца для живого просмотра стилей <strong>${doc.name}</strong>.</p>
+            <button type="button">Кнопка</button>
+            <div class="card box container">Блок (.card .box .container)</div>
+            </body></html>
+        """.trimIndent()
+        ensurePreview().loadDataWithBaseURL("https://stroka.local/", html, "text/html", "utf-8", null)
+        panelStatus.text = "Просмотр CSS: ${doc.name}"
+    }
+
+    private fun showUniversalSourcePreview(doc: Doc) {
+        previewOwnerKey = doc.ref.key
+        previewDoc = null
+        livePon = false
+        showPanel(true)
         val escaped = doc.text
             .replace("&", "&amp;")
             .replace("<", "&lt;")
@@ -1419,8 +1559,9 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         panelStatus.text = "Предпросмотр исходника: ${doc.name}"
     }
 
-    private fun runPython(code: String, name: String, cwd: String) {
-        if (python.isRunning || js.isRunning) { toast("Программа уже выполняется"); return }
+    private fun runPython(code: String, name: String, cwd: String, showInPreview: Boolean = false) {
+        if (python.isRunning || js.isRunning) { stopRunSilent() }
+        val curDoc = docs.getOrNull(current)
         if (PythonRunner.usesNativeUi(code)) {
             showPanel(false)
             appendConsole("▶ python $name (интерфейс Android)\n", Kind.INFO)
@@ -1431,30 +1572,45 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 .putExtra(PythonUiActivity.EXTRA_CWD, cwd))
             return
         }
-        showPanel(false)
+        val liveBuf = StringBuilder()
+        var gotHtmlPreview = false
+        if (showInPreview && curDoc != null) {
+            renderLiveOutputPreview(curDoc, "Живой запуск Python 3.12 (Chaquopy).", "Выполняется…", running = true)
+        } else {
+            showPanel(false)
+        }
         hideKeyboard()
         appendConsole("▶ python $name\n", Kind.INFO)
         panelStatus.text = "Python выполняется…"
         inputRow.visibility = View.VISIBLE
         python.run(code, name, cwd, object : PythonRunner.Sink {
-            override fun onOutput(text: String, error: Boolean) = appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+            override fun onOutput(text: String, error: Boolean) {
+                appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+                if (showInPreview && !gotHtmlPreview && curDoc != null) {
+                    liveBuf.append(text)
+                    renderLiveOutputPreview(curDoc, "Живой запуск Python 3.12 (Chaquopy).", liveBuf.toString(), running = true)
+                }
+            }
             override fun onInputRequested(prompt: String) {
                 panelStatus.text = "Ждёт ввода…"
                 consoleInput.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(consoleInput, 0)
             }
             override fun onPreview(html: String) {
+                gotHtmlPreview = true
+                previewOwnerKey = curDoc?.ref?.key
                 showPanel(true)
-                consoleBox.visibility = View.GONE
-                previewBox.visibility = View.VISIBLE
                 val w = ensurePreview()
                 w.loadDataWithBaseURL("https://stroka.local/", html, "text/html", "utf-8", null)
-                panelStatus.text = "Просмотр"
+                panelStatus.text = "Просмотр: $name"
             }
             override fun onFinished(code: Int, millis: Long) {
                 inputRow.visibility = View.GONE
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
+                if (showInPreview && !gotHtmlPreview && curDoc != null) {
+                    renderLiveOutputPreview(curDoc, "Python 3.12 · код $code, $millis мс", liveBuf.toString(), running = false)
+                }
             }
         })
     }
@@ -1528,55 +1684,83 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun pickPreviewTarget(): Doc? {
-        val d = docs.getOrNull(current) ?: return previewDoc
+        val d = docs.getOrNull(current) ?: return null
         if (d.lang == Lang.HTML || d.lang == Lang.MARKDOWN) return d
-        val r = d.ref
-        if (r is DocRef.Local) {
-            val dir = File(r.path).parentFile
-            val p = previewDoc
-            if (p != null && (p.ref as? DocRef.Local)?.let { File(it.path).parentFile == dir } == true) return p
-            val idx = File(dir, "index.html")
-            if (idx.exists()) {
-                docs.firstOrNull { it.ref.key == DocRef.Local(idx.absolutePath).key }?.let { return it }
-                return Doc(DocRef.Local(idx.absolutePath), idx.readText())
+        if (d.lang == Lang.CSS) {
+            val r = d.ref
+            if (r is DocRef.Local) {
+                val dir = File(r.path).parentFile
+                val idx = File(dir, "index.html")
+                if (idx.exists()) {
+                    docs.firstOrNull { it.ref.key == DocRef.Local(idx.absolutePath).key }?.let { return it }
+                    return Doc(DocRef.Local(idx.absolutePath), idx.readText())
+                }
             }
         }
-        return previewDoc
+        return null
     }
 
     private fun openPreview() {
-        val target = pickPreviewTarget()
+        val currentDoc = docs.getOrNull(current)
         showPanel(preview = true)
-        consoleBox.visibility = View.GONE
-        previewBox.visibility = View.VISIBLE
-        if (target == null) {
-            val currentDoc = docs.getOrNull(current)
-            if (currentDoc != null) showUniversalSourcePreview(currentDoc)
-            else panelStatus.text = "Откройте файл для предпросмотра"
+        if (currentDoc == null) {
+            panelStatus.text = "Откройте файл для предпросмотра"
             return
         }
-        previewDoc = target
-        refreshPreview()
+        captureEditor(currentDoc)
+        val cwd = (currentDoc.ref as? DocRef.Local)?.let { File(it.path).parent } ?: File(projectsDir, "Песочница").absolutePath
+        when (currentDoc.lang) {
+            Lang.PONYATNY -> {
+                if (ponIsInteractive(currentDoc.text)) {
+                    runPonyatnyLive(currentDoc.text, currentDoc.name)
+                } else {
+                    runPonyatny(currentDoc.text, currentDoc.name, showInPreview = true)
+                }
+            }
+            Lang.HTML, Lang.MARKDOWN -> {
+                previewDoc = currentDoc
+                previewOwnerKey = currentDoc.ref.key
+                loadPreview(currentDoc)
+            }
+            Lang.CSS -> {
+                val target = pickPreviewTarget()
+                if (target != null) {
+                    previewDoc = target
+                    previewOwnerKey = currentDoc.ref.key
+                    if (currentDoc.dirty && currentDoc.ref is DocRef.Local) {
+                        saveDoc(currentDoc, silent = true) { loadPreview(target) }
+                    } else {
+                        loadPreview(target)
+                    }
+                } else {
+                    showCssStandalonePreview(currentDoc)
+                }
+            }
+            Lang.JAVASCRIPT -> runJsLivePreview(currentDoc, currentDoc.text, "JavaScript · ${currentDoc.name}")
+            Lang.TYPESCRIPT -> runJsLivePreview(currentDoc, org.ivanivorontsov.stroka.build.TsStripper.strip(currentDoc.text), "TypeScript · ${currentDoc.name}")
+            Lang.PYTHON -> runPython(currentDoc.text, currentDoc.name, cwd, showInPreview = true)
+            Lang.KOTLIN, Lang.JAVA -> runJvm(currentDoc, showInPreview = true)
+            Lang.JSON -> showJsonPreview(currentDoc)
+            else -> showUniversalSourcePreview(currentDoc)
+        }
     }
 
     private var livePon = false
 
     private fun refreshPreview() {
-        val cur0 = docs.getOrNull(current)
-        if (livePon && cur0 != null && cur0.lang == Lang.PONYATNY) { captureEditor(cur0); runPonyatnyLive(cur0.text, cur0.name); return }
-        livePon = false
-        val target = previewDoc ?: pickPreviewTarget() ?: return
-        previewDoc = target
-        if (docs.getOrNull(current) === target) captureEditor(target)
-        val cur = docs.getOrNull(current)
-        if (cur != null && cur !== target && cur.ref is DocRef.Local) {
-            captureEditor(cur)
-            if (cur.dirty) {
-                saveDoc(cur, silent = true) { loadPreview(target) }
-                return
+        val cur = docs.getOrNull(current) ?: return
+        captureEditor(cur)
+        when (cur.lang) {
+            Lang.PONYATNY -> if (ponIsInteractive(cur.text)) runPonyatnyLive(cur.text, cur.name) else runPonyatny(cur.text, cur.name, showInPreview = true)
+            Lang.HTML, Lang.MARKDOWN -> { previewDoc = cur; previewOwnerKey = cur.ref.key; loadPreview(cur) }
+            Lang.CSS -> openPreview()
+            Lang.JAVASCRIPT -> runJsLivePreview(cur, cur.text, "JavaScript · ${cur.name}")
+            Lang.TYPESCRIPT -> runJsLivePreview(cur, org.ivanivorontsov.stroka.build.TsStripper.strip(cur.text), "TypeScript · ${cur.name}")
+            Lang.JSON -> showJsonPreview(cur)
+            else -> {
+                if (previewOwnerKey != cur.ref.key) openPreview()
             }
         }
-        loadPreview(target)
     }
 
     /** Консоль прямо в предпросмотре: console.log/warn/error и ошибки страницы видны под страницей. */
@@ -1952,26 +2136,34 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
             listOf("сложить", "вычесть", "умножить", "разделить").all { code.contains("функция $it") }
 
     private fun runPonyatnyLive(code: String, name: String) {
-        showPanel(true)
-        consoleBox.visibility = View.GONE
-        previewBox.visibility = View.VISIBLE
-        panelStatus.text = "«Понятный»: компиляция…"
         val doc = docs.getOrNull(current)
+        val ownerKey = doc?.ref?.key
+        val seq = liveRunSeq.incrementAndGet()
+        previewOwnerKey = ownerKey
+        showPanel(true)
+        panelStatus.text = "«Понятный»: компиляция…"
+        val env = doc?.let { compileEnvFor(it) } ?: CompileEnv()
         io.execute {
             try {
                 val assets = BuildCoordinator.prepare(this)
-                val files = OneFileBuild.ponWww(code, name.substringBeforeLast('.'), assets, doc?.let { compileEnvFor(it) } ?: CompileEnv(), name)
-                val dir = File(cacheDir, "pon-live").apply { deleteRecursively(); mkdirs() }
+                val files = OneFileBuild.ponWww(code, name.substringBeforeLast('.'), assets, env, name)
+                val dir = File(cacheDir, "pon-live-$seq").apply { deleteRecursively(); mkdirs() }
+                cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("pon-live") && f != dir }?.forEach { it.deleteRecursively() }
                 for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs(); writeBytes(b) }
                 main.post {
+                    if (liveRunSeq.get() != seq) return@post
                     previewDoc = null
+                    previewOwnerKey = ownerKey
                     livePon = true
+                    showPanel(true)
                     ensurePreview().loadUrl("file://" + File(dir, "index.html").absolutePath)
                     panelStatus.text = "«Понятный»: $name (интерактивно)"
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 main.post {
-                    if (!livePon) showPanel(false)
+                    if (liveRunSeq.get() != seq) return@post
+                    livePon = false
+                    showPanel(false)
                     appendConsole((e.message ?: e.toString()) + "\n", Kind.ERR)
                     panelStatus.text = "Ошибка компиляции: " + (e.message ?: "").lineSequence().lastOrNull { it.isNotBlank() }.orEmpty().take(120)
                 }
@@ -1979,20 +2171,32 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         }
     }
 
-    private fun runPonyatny(code: String, name: String) {
-        if (python.isRunning || js.isRunning) { toast("Программа уже выполняется"); return }
+    private fun runPonyatny(code: String, name: String, showInPreview: Boolean = false) {
+        if (python.isRunning || js.isRunning) { stopRunSilent() }
         if (ponIsInteractive(code)) { runPonyatnyLive(code, name); return }
+        val curDoc = docs.getOrNull(current)
         val yadro = try { BuildCoordinator.yadroJs(this) } catch (e: Exception) {
             showPanel(false)
             appendConsole("Не удалось загрузить компилятор «Понятный»: ${e.message}\n", Kind.ERR)
             return
         }
-        showPanel(false)
+        val liveBuf = StringBuilder()
+        if (showInPreview && curDoc != null) {
+            renderLiveOutputPreview(curDoc, "Живой запуск «Понятного».", "Выполняется…", running = true)
+        } else {
+            showPanel(false)
+        }
         appendConsole("▶ понятный $name\n", Kind.INFO)
         panelStatus.text = "«Понятный» выполняется…"
         val script = BuildCoordinator.runScript(code, yadro, compileEnvFor(docs[current]))
         js.run(script, name, object : JsRunner.Sink {
-            override fun onOutput(text: String, error: Boolean) = appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+            override fun onOutput(text: String, error: Boolean) {
+                appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+                if (showInPreview && curDoc != null) {
+                    liveBuf.append(text)
+                    renderLiveOutputPreview(curDoc, "Живой запуск «Понятного».", liveBuf.toString(), running = true)
+                }
+            }
             override fun onPrompt(message: String, default: String, result: (String?) -> Unit) {
                 val input = EditText(this@MainActivity).apply { setText(default); setSingleLine(true) }
                 val box = FrameLayout(this@MainActivity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
@@ -2005,6 +2209,9 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
             override fun onFinished(code: Int, millis: Long) {
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
+                if (showInPreview && curDoc != null) {
+                    renderLiveOutputPreview(curDoc, "Понятный · код $code, $millis мс", liveBuf.toString(), running = false)
+                }
             }
         }, enableSystemApi = true)
     }

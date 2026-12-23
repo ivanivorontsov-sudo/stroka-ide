@@ -67,3 +67,12 @@ Kotlin/JVM на Android (добавлено в ветке расширения I
 - Свой код (MIT): поиск обращений к ресурсам, хранилище, превью OBJ/STL/glTF/GLB, мини-разбор JSON.
 - Интерфейс по мотивам Android Studio Resource Manager, Godot FileSystem dock, Unity Project window и Material 3
   (только идеи интерфейса, код не заимствован). Форматы: glTF 2.0 (спецификация Khronos, открытая), Wavefront OBJ, STL.
+
+Живой предпросмотр без сборки APK (Строка 1.15.3)
+- Kotlin и Java (консоль и программный Android UI через LiveJvmActivity + StrokaPreviewHost): используются уже встроенные
+  kotlinc-android 2.4.0 (Apache-2.0), kotlin-stdlib 2.4.0 (Apache-2.0), Eclipse ECJ 3.18.0 (EPL-2.0),
+  D8 из Android R8 8.7.18 (BSD-3-Clause) и системный DexClassLoader (AOSP, Apache-2.0).
+  Идея запуска скомпилированного Kotlin/Java-кода без сборки APK вдохновлена DalvikScript (MIT, код не копировался).
+- TypeScript: собственный модуль TsStripper (MIT) + движок WebView Android.
+- JavaScript, HTML, CSS, Markdown, «Понятный»: встроенный WebView Android и компилятор «Понятный».
+- Python: встроенный Chaquopy 16.1.0 + CPython 3.12 (MIT / PSF) и stroka_tkinter (MIT).

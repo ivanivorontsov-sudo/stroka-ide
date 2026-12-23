@@ -24,7 +24,10 @@ enum class Lang(
     ASM6502("6502 asm", listOf("asm", "s", "a65", "inc", "dasm"), ";", null, null),
     PONYATNY("Понятный", listOf("pon", "понятный"), "#", null, null);
 
-    val runnable: Boolean get() = this == PYTHON || this == JAVASCRIPT || this == HTML || this == PONYATNY
+    val runnable: Boolean
+        get() = this == PYTHON || this == JAVASCRIPT || this == TYPESCRIPT ||
+            this == HTML || this == CSS || this == MARKDOWN ||
+            this == KOTLIN || this == JAVA || this == JSON || this == PONYATNY
 
     val colonIndents: Boolean get() = this == PYTHON || this == GDSCRIPT
 
