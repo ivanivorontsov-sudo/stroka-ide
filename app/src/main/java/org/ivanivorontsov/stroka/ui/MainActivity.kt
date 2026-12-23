@@ -125,6 +125,8 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private var panelExpandedHeight = 0
     private var panelFullscreen = false
     private var consoleLang = "ru"
+    private var codePreviewLang: org.ivanivorontsov.stroka.build.CodePreviewTranslator.TargetLang? = null
+    private val codePreviewTask = Runnable { if (codePreviewLang != null && panel.visibility == View.VISIBLE && consoleBox.visibility == View.VISIBLE) renderConsole() }
     private val fullscreenHidden = ArrayList<Pair<View, Int>>()
     private lateinit var voicePanel: View
     private lateinit var voiceStatus: TextView
@@ -346,6 +348,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             R.id.action_template -> askTemplate()
             R.id.action_git -> showGitMenu()
             R.id.action_console -> showPanel(preview = false)
+            R.id.action_console_lang -> pickConsoleLang()
             R.id.action_preview -> openPreview()
             R.id.action_comment -> editor.toggleComment()
             R.id.action_wrap -> { prefs.wrap = !prefs.wrap; editor.setWrap(prefs.wrap); updateMenuChecks() }
@@ -721,6 +724,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         updateTitle()
         if (findBar.visibility == View.VISIBLE) scheduleFind()
         updateCompletions()
+        if (codePreviewLang != null && panel.visibility == View.VISIBLE && consoleBox.visibility == View.VISIBLE) renderConsole()
     }
 
     private fun showEmpty() {
@@ -833,6 +837,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         if (preview != null && panel.visibility == View.VISIBLE && previewBox.visibility == View.VISIBLE) {
             main.removeCallbacks(previewTask)
             main.postDelayed(previewTask, 900)
+        }
+        if (codePreviewLang != null && panel.visibility == View.VISIBLE && consoleBox.visibility == View.VISIBLE) {
+            main.removeCallbacks(codePreviewTask)
+            main.postDelayed(codePreviewTask, 350)
         }
     }
 
@@ -1037,11 +1045,13 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         collapseButton.setOnClickListener { togglePanelCollapsed() }
         panelExpandedHeight = prefs.panelHeight.takeIf { it > dp(58) } ?: dp(280)
         consoleLang = prefs.consoleLang.takeIf { ConsoleLang.isKnown(it) } ?: "ru"
-        findViewById<Button>(R.id.panelLang).setOnClickListener { pickConsoleLang() }
+        findViewById<Button>(R.id.panelLang).setOnClickListener { pickCodePreviewLang() }
         findViewById<ImageButton>(R.id.panelFullscreen).setOnClickListener { togglePanelFullscreen() }
         findViewById<ImageButton>(R.id.panelClose).setOnClickListener { hidePanel() }
         findViewById<ImageButton>(R.id.panelClear).setOnClickListener {
-            if (previewBox.visibility == View.VISIBLE) refreshPreview() else { consoleBuf.clear(); renderConsole() }
+            if (previewBox.visibility == View.VISIBLE) refreshPreview()
+            else if (codePreviewLang != null) { codePreviewLang = null; applyCodePreviewChrome(); renderConsole() }
+            else { consoleBuf.clear(); renderConsole() }
         }
         findViewById<ImageButton>(R.id.panelStop).setOnClickListener { stopRun() }
         findViewById<ImageButton>(R.id.panelCopy).setOnClickListener { copyConsole() }
@@ -1147,7 +1157,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun copyConsole() {
-        val text = consoleBuf.toString()
+        val text = if (codePreviewLang != null) consoleText.text.toString() else consoleBuf.toString()
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Консоль", text))
         toast(getString(R.string.copied))
@@ -1188,11 +1198,32 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         }
     }
 
+    private fun pickCodePreviewLang() {
+        val targets = org.ivanivorontsov.stroka.build.CodePreviewTranslator.TargetLang.entries
+        val labels = (listOf("Вывод консоли") + targets.map { it.title }).toTypedArray()
+        val checked = codePreviewLang?.let { targets.indexOf(it) + 1 } ?: 0
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.console_lang)
+            .setSingleChoiceItems(labels, checked) { dlg, which ->
+                codePreviewLang = if (which == 0) null else targets[which - 1]
+                showPanel(preview = false)
+                applyCodePreviewChrome()
+                renderConsole()
+                dlg.dismiss()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun applyCodePreviewChrome() {
+        findViewById<Button>(R.id.panelLang).text = codePreviewLang?.shortLabel ?: getString(R.string.console_code_btn)
+    }
+
     private fun pickConsoleLang() {
         val labels = ConsoleLang.langs.map { it.label + " — " + it.name }.toTypedArray()
         val checked = ConsoleLang.langs.indexOfFirst { it.id == consoleLang }.coerceAtLeast(0)
         MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.console_lang)
+            .setTitle(R.string.console_lang_menu)
             .setSingleChoiceItems(labels, checked) { dlg, which ->
                 consoleLang = ConsoleLang.langs[which].id
                 prefs.consoleLang = consoleLang
@@ -1206,7 +1237,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun applyConsoleLangChrome() {
-        findViewById<Button>(R.id.panelLang).text = ConsoleLang.langs.first { it.id == consoleLang }.label
+        applyCodePreviewChrome()
         findViewById<Button>(R.id.tabConsole).text = ConsoleLang.chrome("console", consoleLang)
         findViewById<Button>(R.id.tabPreview).text = ConsoleLang.chrome("preview", consoleLang)
         consoleInput.hint = ConsoleLang.chrome("input", consoleLang)
@@ -1214,6 +1245,21 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun renderConsole() {
+        val target = codePreviewLang
+        if (target != null) {
+            val d = docs.getOrNull(current)
+            if (d == null) {
+                consoleText.text = "Откройте файл в редакторе, чтобы посмотреть предпросмотр на ${target.title}."
+                panelStatus.text = "Предпросмотр: ${target.title}"
+            } else {
+                val liveSource = editor.text?.toString() ?: d.text
+                consoleText.text = org.ivanivorontsov.stroka.build.CodePreviewTranslator.preview(liveSource, d.name, target)
+                panelStatus.text = "Предпросмотр: ${target.title} · ${d.name}"
+            }
+            consoleText.setTextIsSelectable(true)
+            consoleScroll.post { consoleScroll.scrollTo(0, 0) }
+            return
+        }
         if (consoleLang == "ru") {
             consoleText.setText(consoleBuf, TextView.BufferType.SPANNABLE)
         } else {
@@ -1231,7 +1277,6 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
             (function(){
               function go(){
                 if(!window.StrokaI18n) return;
-                try { window.StrokaI18n.enablePreviewBar(document); } catch(e) {}
                 window.StrokaI18n.setLang(${jsonQuote(lang)}, document);
                 var sel = document.getElementById('loglang');
                 if (sel) sel.value = ${jsonQuote(lang)};
@@ -1269,6 +1314,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
 
     private fun runCurrent() {
         val d = docs.getOrNull(current) ?: return
+        if (codePreviewLang != null) { codePreviewLang = null; applyCodePreviewChrome() }
         captureEditor(d)
         if (prefs.autosave) saveAllDirty()
         val code = d.text

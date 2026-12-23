@@ -62,8 +62,8 @@
             android:minWidth="48dp"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
-            android:text="RU"
-            android:contentDescription="Язык предпросмотра консоли" />
+            android:text="@string/console_code_btn"
+            android:contentDescription="@string/console_lang" />
 
         <ImageButton
             android:id="@+id/panelFullscreen"

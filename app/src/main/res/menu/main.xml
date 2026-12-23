@@ -23,6 +23,7 @@
     <item android:id="@+id/action_template" android:title="@string/from_template" app:showAsAction="never" />
     <item android:id="@+id/action_git" android:title="@string/git" app:showAsAction="never" />
     <item android:id="@+id/action_console" android:title="@string/show_console" app:showAsAction="never" />
+    <item android:id="@+id/action_console_lang" android:title="@string/console_lang_menu" app:showAsAction="never" />
     <item android:id="@+id/action_preview" android:title="@string/html_preview" app:showAsAction="never" />
     <item android:id="@+id/action_comment" android:title="@string/toggle_comment" app:showAsAction="never" />
     <item android:id="@+id/action_wrap" android:checkable="true" android:title="@string/word_wrap" app:showAsAction="never" />

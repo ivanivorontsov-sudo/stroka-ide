@@ -20,7 +20,9 @@
     <string name="preview">Просмотр</string>
     <string name="console_fullscreen">Развернуть консоль на весь экран</string>
     <string name="console_fullscreen_exit">Свернуть консоль с полного экрана</string>
-    <string name="console_lang">Язык предпросмотра консоли</string>
+    <string name="console_lang">Предпросмотр на другом языке</string>
+    <string name="console_lang_menu">Язык перевода консоли (RU/EN/PL/ES)</string>
+    <string name="console_code_btn">Язык</string>
     <string name="stop">Остановить</string>
     <string name="clear">Очистить</string>
     <string name="copy_console">Копировать</string>

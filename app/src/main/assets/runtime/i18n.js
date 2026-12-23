@@ -199,11 +199,17 @@
     return bag && bag[prop] !== undefined ? bag[prop] : fallback;
   }
 
+  var observer = null;
+  var observedTarget = null;
+  var OBS_OPTS = { childList: true, subtree: true };
+
+  function setText(el, next) {
+    if (el && el.textContent !== next) el.textContent = next;
+  }
+
   function applyNode(node, lang) {
     if (!node || node.nodeType !== 1) return;
-    if (node.id === "__stroka_preview_bar" || node.id === "logbar") {
-      // chrome is rewritten separately
-    }
+    if (node.tagName === "SCRIPT" || node.tagName === "STYLE" || node.id === "loglang") return;
     if (node.childNodes) {
       for (var i = 0; i < node.childNodes.length; i++) {
         var ch = node.childNodes[i];
@@ -218,13 +224,16 @@
       }
     }
     if (node.placeholder !== undefined) {
-      remember(node, "placeholder", node.getAttribute("data-stroka-ph") || node.placeholder);
-      if (!node.getAttribute("data-stroka-ph")) node.setAttribute("data-stroka-ph", originalOf(node, "placeholder", node.placeholder));
-      node.placeholder = translate(originalOf(node, "placeholder", node.placeholder), lang);
+      var origPh = node.getAttribute("data-stroka-ph") || node.placeholder;
+      remember(node, "placeholder", origPh);
+      if (!node.getAttribute("data-stroka-ph")) node.setAttribute("data-stroka-ph", originalOf(node, "placeholder", origPh));
+      var nextPh = translate(originalOf(node, "placeholder", origPh), lang);
+      if (node.placeholder !== nextPh) node.placeholder = nextPh;
     }
     if (node.tagName === "INPUT" && (node.type === "button" || node.type === "submit")) {
       remember(node, "value", node.value);
-      node.value = translate(originalOf(node, "value", node.value), lang);
+      var nextVal = translate(originalOf(node, "value", node.value), lang);
+      if (node.value !== nextVal) node.value = nextVal;
     }
   }
 
@@ -255,45 +264,73 @@
     var full = doc.getElementById("logfull");
     var prompt = doc.getElementById("promptin");
     var ok = doc.getElementById("promptok");
-    if (title) title.textContent = translate("Консоль", lang);
-    if (full) full.textContent = translate(full.getAttribute("data-full") === "1" ? "Свернуть" : "На весь экран", lang);
-    if (prompt) prompt.placeholder = translate("Ввод", lang);
-    if (ok) ok.textContent = translate("ОК", lang);
+    var langLab = doc.getElementById("loglanglabel");
+    setText(title, translate("Консоль", lang));
+    if (full) setText(full, translate(full.getAttribute("data-full") === "1" ? "Свернуть" : "На весь экран", lang));
+    if (prompt) {
+      var ph = translate("Ввод", lang);
+      if (prompt.placeholder !== ph) prompt.placeholder = ph;
+    }
+    setText(ok, translate("ОК", lang));
+    setText(langLab, translate("Язык предпросмотра", lang));
     var bar = doc.getElementById("__stroka_preview_bar");
     if (bar) {
       var lab = bar.querySelector("[data-role=label]");
-      if (lab) lab.textContent = translate("Язык предпросмотра", lang === "ru" ? "ru" : lang) || "Language";
+      setText(lab, translate("Язык предпросмотра", lang === "ru" ? "ru" : lang) || "Language");
     }
   }
 
-  function apply(doc, lang) {
+  function apply(doc, lang, fromObserver) {
     doc = doc || (typeof document !== "undefined" ? document : null);
-    if (!doc) return;
+    if (!doc || applying) return;
+    var prev = current;
     current = lang || "ru";
     applying = true;
+    if (observer) {
+      try { observer.disconnect(); } catch (_) {}
+    }
     try {
-      if (doc.documentElement) doc.documentElement.lang = current;
+      if (doc.documentElement && doc.documentElement.lang !== current) doc.documentElement.lang = current;
       patchFillText(doc.defaultView);
       applyNode(doc.body || doc.documentElement, current);
       chrome(doc, current);
-      if (typeof root !== "undefined" && root.StrokaShell && root.StrokaShell.relanguage) root.StrokaShell.relanguage(current);
+      var shell = (doc && doc.defaultView && doc.defaultView.StrokaShell) || (typeof globalThis !== "undefined" && globalThis.StrokaShell) || (typeof root !== "undefined" && root.StrokaShell);
+      if (!fromObserver && prev !== current && shell && shell.relanguage) {
+        shell.relanguage(current);
+      }
     } finally {
+      if (observer) {
+        try { if (typeof observer.takeRecords === "function") observer.takeRecords(); } catch (_) {}
+        if (observedTarget) {
+          try { observer.observe(observedTarget, OBS_OPTS); } catch (_) {}
+        }
+      }
       applying = false;
     }
   }
 
   function observe(doc) {
     if (observing || !doc || typeof MutationObserver === "undefined") return;
+    observedTarget = doc.documentElement || doc.body;
+    if (!observedTarget) return;
     observing = true;
-    var obs = new MutationObserver(function () {
-      if (!applying && current !== "ru") apply(doc, current);
+    observer = new MutationObserver(function (records) {
+      if (applying || current === "ru") return;
+      var hasAdded = false;
+      for (var i = 0; i < records.length; i++) {
+        if (records[i].addedNodes && records[i].addedNodes.length > 0) {
+          hasAdded = true;
+          break;
+        }
+      }
+      if (hasAdded) apply(doc, current, true);
     });
-    obs.observe(doc.documentElement || doc.body, { childList: true, subtree: true });
+    observer.observe(observedTarget, OBS_OPTS);
   }
 
   function setLang(lang, doc) {
     if (!LANGS.some(function (x) { return x.id === lang; })) lang = "ru";
-    apply(doc, lang);
+    apply(doc, lang, false);
     observe(doc || (typeof document !== "undefined" ? document : null));
     return current;
   }

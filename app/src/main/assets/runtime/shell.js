@@ -4,6 +4,8 @@
   var logBar = document.getElementById("logbar");
   var logFull = document.getElementById("logfull");
   var logLang = document.getElementById("loglang");
+  var logMenu = document.getElementById("logmenu");
+  var logMenuPop = document.getElementById("logmenupop");
   var calc = document.getElementById("calc");
   var screen = document.getElementById("screen");
   var meta = window.__STROKA__ || { title: "Программа", mode: "auto" };
@@ -53,8 +55,20 @@
   };
 
   if (logFull) logFull.onclick = function () { setFullscreen(!fullscreen); };
+  if (logMenu && logMenuPop) {
+    logMenu.onclick = function (ev) {
+      ev.stopPropagation();
+      logMenuPop.hidden = !logMenuPop.hidden;
+    };
+    document.addEventListener("click", function (ev) {
+      if (!logMenuPop.hidden && !logMenuPop.contains(ev.target) && ev.target !== logMenu) {
+        logMenuPop.hidden = true;
+      }
+    });
+  }
   if (logLang) logLang.onchange = function () {
     if (i18n()) i18n().setLang(logLang.value, document);
+    if (logMenuPop) logMenuPop.hidden = true;
   };
 
   var Y = window.PonyatnyYadro;
