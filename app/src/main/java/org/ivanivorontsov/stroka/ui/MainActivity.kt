@@ -2234,7 +2234,8 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 val liveAssets = BuildCoordinator.preparePonLive(this)
                 val files = OneFileBuild.ponWwwLive(code, name.substringBeforeLast('.'), liveAssets, env, name)
                 val dir = File(cacheDir, "pon-live-$seq").apply { deleteRecursively(); mkdirs() }
-                cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("pon-live") && f != dir }?.forEach { it.deleteRecursively() }
+                // Удаляем только каталоги более ранних запусков: раньше завершившийся прошлый запуск мог удалить каталог нового.
+                cacheDir.listFiles { f -> f.isDirectory && f.name.startsWith("pon-live-") && f != dir && (f.name.removePrefix("pon-live-").toIntOrNull() ?: 0) < seq }?.forEach { it.deleteRecursively() }
                 for ((n, b) in files) File(dir, n).apply { parentFile?.mkdirs(); writeBytes(b) }
                 main.post {
                     if (liveRunSeq.get() != seq) return@post

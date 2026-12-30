@@ -38,7 +38,8 @@ class JsRunner(private val ctx: Context) {
     private var web: WebView? = null
     private var sink: Sink? = null
     private var started = 0L
-    private var pending: String? = null
+    private val gate = LaunchGate()
+    private var readyTimer: Runnable? = null
     private var systemApiEnabled = false
     /** Номер текущего запуска: колбэки прошлого запуска (вывод, завершение) игнорируются. */
     private var generation = 0
@@ -51,6 +52,12 @@ class JsRunner(private val ctx: Context) {
     var onTimeout: ((limitMs: Long) -> Unit)? = null
 
     inner class Bridge(private val gen: Int) {
+        /** Страница-движок загрузилась и window.__strokaRun определён. */
+        @JavascriptInterface
+        fun ready() {
+            main.post { deliver(gate.onReady(gen)) }
+        }
+
         @JavascriptInterface
         fun log(level: String, msg: String) {
             main.post { if (gen == generation) sink?.onOutput(msg + "\n", level == "error" || level == "warn") }
@@ -186,6 +193,8 @@ class JsRunner(private val ctx: Context) {
         isRunning = false
         waitingInput = false
         main.removeCallbacks(timeoutTask)
+        readyTimer?.let { main.removeCallbacks(it) }
+        readyTimer = null
         sink?.onFinished(code, System.currentTimeMillis() - started)
     }
 
@@ -213,10 +222,11 @@ class JsRunner(private val ctx: Context) {
         }
         w.webViewClient = object : android.webkit.WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (gen != generation) return
-                val js = pending
-                pending = null
-                if (js != null) view?.evaluateJavascript(js, null)
+                // Запасной путь, если мост ready не сработал. Промежуточная пустая страница не считается готовностью.
+                if (url == null || !url.startsWith("https://stroka.local")) return
+                view?.evaluateJavascript("(window.__strokaRun ? 'yes' : 'no')") { r ->
+                    if (r != null && r.contains("yes")) deliver(gate.onReady(gen))
+                }
             }
         }
         w.loadDataWithBaseURL("https://stroka.local/", HARNESS, "text/html", "utf-8", null)
@@ -228,13 +238,36 @@ class JsRunner(private val ctx: Context) {
      * Запускает программу. Прошлый запуск, если он ещё идёт, останавливается (новый запуск отменяет предыдущий).
      * [limitMs] — сторожевой таймер: если программа не завершилась за это время и не ждёт ввода, она останавливается.
      */
+    private fun deliver(script: String?) {
+        if (script == null) return
+        readyTimer?.let { main.removeCallbacks(it) }
+        readyTimer = null
+        val w = web ?: return
+        if (!isRunning) return
+        w.evaluateJavascript(script, null)
+    }
+
+    private fun armReadyTimer(gen: Int) {
+        readyTimer?.let { main.removeCallbacks(it) }
+        val t = Runnable {
+            if (gen == generation && isRunning && !gate.delivered) {
+                web?.destroy()
+                web = null
+                sink?.onOutput("Движок JavaScript не загрузился за " + (READY_TIMEOUT_MS / 1000) + " с — запуск отменён. Нажмите ▶ ещё раз или кнопку сброса консоли.\n", true)
+                finish(125)
+            }
+        }
+        readyTimer = t
+        main.postDelayed(t, READY_TIMEOUT_MS)
+    }
+
     fun run(code: String, fileName: String, sink: Sink, enableSystemApi: Boolean = false, limitMs: Long = DEFAULT_TIMEOUT_MS) {
         if (isRunning) {
             isRunning = false
             main.removeCallbacks(timeoutTask)
             this.sink?.onOutput("■ предыдущий запуск остановлен новым запуском\n", false)
         }
-        generation++
+        generation = gate.generation + 1
         this.sink = sink
         isRunning = true
         waitingInput = false
@@ -245,13 +278,16 @@ class JsRunner(private val ctx: Context) {
         armWatchdog()
         val payload = JSONObject.quote(code)
         val name = JSONObject.quote(fileName)
-        pending = "window.__strokaRun($payload, $name);"
+        val gen = gate.start("window.__strokaRun($payload, $name);")
         ensure()
+        armReadyTimer(gate.generation)
     }
 
     fun stop() {
         if (!isRunning) return
-        generation++
+        gate.cancel()
+        generation = gate.generation
+        readyTimer?.let { main.removeCallbacks(it) }
         web?.destroy()
         web = null
         sink?.onOutput("Остановлено\n", true)
@@ -267,6 +303,8 @@ class JsRunner(private val ctx: Context) {
     companion object {
         /** Сторожевой таймер консольного запуска JS / «Понятного». */
         const val DEFAULT_TIMEOUT_MS = 60_000L
+        /** Сколько ждать загрузки страницы-движка до понятной ошибки. */
+        const val READY_TIMEOUT_MS = 15_000L
         private const val HARNESS = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
 (function(){
   function fmt(v){
@@ -294,6 +332,7 @@ class JsRunner(private val ctx: Context) {
       StrokaHost.done(false);
     }
   };
+  try { StrokaHost.ready(); } catch (e) { }
   window.addEventListener('error', function(e){ StrokaHost.log('error', e.message + (e.lineno ? ' (строка ' + e.lineno + ')' : '')); });
   window.addEventListener('unhandledrejection', function(e){ StrokaHost.log('error', 'Promise: ' + fmt(e.reason)); });
 })();
