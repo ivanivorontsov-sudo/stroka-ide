@@ -53,7 +53,7 @@ object PonyatnyJs {
             "var STROKA_FILES=$filesJson;\n" +
             resolverJs() + "\n" +
             "window.__strokaMain=function(__R){\n" +
-            "  var __js=PonyatnyYadro.compile($srcJson,{file:$fileJson,resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);}});\n" +
+            "  var __js=PonyatnyYadro.compile($srcJson,{file:$fileJson,resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);},guard:true});\n" +
             "  var __re=/^(?:__R\\.L = \\d+; )?function ([$][\\w\\u0400-\\u04FF_$]*)\\s*\\(/gm,__m,__ex=[];\n" +
             "  while((__m=__re.exec(__js))!==null){if(__ex.indexOf(__m[1])<0)__ex.push(__m[1]);}\n" +
             """  var __exp=__ex.map(function(n){return 'try{if(typeof '+n+'==="function")window['+JSON.stringify(n)+']='+n+';}catch(__e){}';}).join('\n');""" + "\n" +
@@ -130,7 +130,7 @@ const std = JSON.parse(fs.readFileSync(require("path").join(__dirname, "std.json
 const files = JSON.parse(fs.readFileSync(require("path").join(__dirname, "files.json"), "utf8"));
 ${resolverJs()}
 try {
-  const js = Y.compile(src, { file: ${json(env.fileName)}, resolve: function(p, from) { return strokaResolve(p, from, std, files); } });
+  const js = Y.compile(src, { file: ${json(env.fileName)}, resolve: function(p, from) { return strokaResolve(p, from, std, files); }, guard: true });
   fs.writeFileSync(process.argv[3], js);
 } catch (e) {
   const m = e && e.message ? e.message : String(e);
@@ -163,7 +163,7 @@ try {
     }
 
     private fun compileWithWebView(ctx: android.content.Context, source: String, yadroSource: String, env: CompileEnv): String =
-        evalInWebView(ctx, yadroSource, "", env, "{ok:true,js:PonyatnyYadro.compile(" + JSONObject.quote(source) + ",{file:" + json(env.fileName) + ",resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);}})}", "js")
+        evalInWebView(ctx, yadroSource, "", env, "{ok:true,js:PonyatnyYadro.compile(" + JSONObject.quote(source) + ",{file:" + json(env.fileName) + ",resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);},guard:true}})}", "js")
 
     /** Нативная сборка (Понятный 2.8): frontend → PonyatnyNativ.buildNative → байты (base64 через JSON). */
     fun compileNative(source: String, yadroSource: String, nativSource: String, target: String, env: CompileEnv = CompileEnv()): ByteArray {

@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private val gitIo = Executors.newSingleThreadExecutor()
     private var suppressTabEvents = false
     private val consoleBuf = SpannableStringBuilder()
-    private var preview: WebView? = null
+    private var preview: org.ivanivorontsov.stroka.run.RemotePreview? = null
     private var previewDoc: Doc? = null
     private var previewOwnerKey: String? = null
     private var suppressPanelTabEvents = false
@@ -453,6 +453,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         voice.release()
         js.release()
         preview?.destroy()
+        preview = null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -794,7 +795,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         val d = docs.getOrNull(current) ?: return
         toolbar.title = (if (d.dirty) "● " else "") + d.name
         val (l, c) = editor.currentLineCol()
-        toolbar.subtitle = "${d.lang.title} · $l:$c"
+        toolbar.subtitle = (if (d.lang == Lang.PONYATNY) "Понятный " + ponyatnyVersion() else d.lang.title) + " · $l:$c"
     }
 
     private fun saveCurrent(silent: Boolean) {
@@ -1286,7 +1287,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         }
     }
 
-    private fun applyPreviewLang(w: WebView) {
+    private fun applyPreviewLang(w: org.ivanivorontsov.stroka.run.RemotePreview) {
         val lang = consoleLang
         val js = """
             (function(){
@@ -1299,7 +1300,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
               if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
             })();
         """.trimIndent()
-        w.evaluateJavascript(js, null)
+        w.setLangJs(js)
     }
 
     private fun jsonQuote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
@@ -1384,7 +1385,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         consoleInput.setText("")
         // Предпросмотр мог зависнуть в бесконечном цикле JS — уничтожаем его, при необходимости он создастся заново.
         preview?.let { w ->
-            try { w.stopLoading(); (w.parent as? ViewGroup)?.removeView(w); w.destroy() } catch (_: Exception) {}
+            try { w.stopLoading(); w.destroy() } catch (_: Exception) {}
         }
         preview = null
         livePon = false
@@ -1720,7 +1721,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         // Зависший живой предпросмотр (бесконечный цикл в JS) останавливаем пересозданием WebView.
         if (livePon && previewBox.visibility == View.VISIBLE && preview != null) {
             liveRunSeq.incrementAndGet()
-            preview?.let { w -> try { w.stopLoading(); (w.parent as? ViewGroup)?.removeView(w); w.destroy() } catch (_: Exception) {} }
+            preview?.let { w -> try { w.stopLoading(); w.destroy() } catch (_: Exception) {} }
             preview = null
             livePon = false
             appendConsole("■ предпросмотр остановлен\n", Kind.INFO)
@@ -1729,42 +1730,39 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun ensurePreview(): WebView {
-        preview?.let { return it }
-        val w = WebView(this)
-        w.settings.javaScriptEnabled = true
-        w.settings.domStorageEnabled = true
-        w.settings.allowFileAccess = true
-        w.settings.allowContentAccess = true
-        w.settings.builtInZoomControls = true
-        w.settings.displayZoomControls = false
-        w.settings.cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
-        w.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView, url: String?) {
-                applyPreviewLang(view)
+    private fun ensurePreview(): org.ivanivorontsov.stroka.run.RemotePreview {
+        preview?.let { if (!it.isDestroyed) return it }
+        val w = org.ivanivorontsov.stroka.run.RemotePreview(this)
+        w.listener = object : org.ivanivorontsov.stroka.run.RemotePreview.Listener {
+            override fun onPageFinished(url: String?) {
+                if (preview === w) applyPreviewLang(w)
             }
-        }
-        w.addJavascriptInterface(StrokaJs(), "Stroka")
-        w.webChromeClient = object : WebChromeClient() {
-            override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: android.webkit.JsPromptResult): Boolean {
-                val input = EditText(this@MainActivity).apply { setText(defaultValue.orEmpty()); setSingleLine(true) }
+            override fun onPrompt(message: String, default: String, reply: (String?) -> Unit) {
+                val input = EditText(this@MainActivity).apply { setText(default); setSingleLine(true) }
                 val box = FrameLayout(this@MainActivity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
                 var answered = false
-                MaterialAlertDialogBuilder(this@MainActivity).setTitle(message.orEmpty().ifBlank { "Ввод" }).setView(box)
-                    .setPositiveButton("ОК") { _, _ -> answered = true; result.confirm(input.text.toString()) }
-                    .setNegativeButton("Отмена") { _, _ -> answered = true; result.cancel() }
-                    .setOnDismissListener { if (!answered) result.cancel() }.show()
-                return true
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle(message.ifBlank { "Ввод" }).setView(box)
+                    .setPositiveButton("ОК") { _, _ -> answered = true; reply(input.text.toString()) }
+                    .setNegativeButton("Отмена") { _, _ -> answered = true; reply(null) }
+                    .setOnDismissListener { if (!answered) reply(null) }.show()
             }
-
-            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                val err = m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING
-                appendConsole("[страница] ${m.message()}" + (if (m.lineNumber() > 0) " (стр. ${m.lineNumber()})" else "") + "\n", if (err) Kind.ERR else Kind.OUT)
-                return true
+            override fun onConsole(text: String, error: Boolean, line: Int) {
+                appendConsole("[страница] $text" + (if (line > 0) " (стр. $line)" else "") + "\n", if (error) Kind.ERR else Kind.OUT)
+            }
+            override fun onUiEvent(event: String) {
+                python.postUiEvent(event)
+            }
+            override fun onEngineLost() {
+                if (preview === w) {
+                    preview = null
+                    livePon = false
+                    appendConsole("Процесс предпросмотра был остановлен системой.\n", Kind.ERR)
+                }
             }
         }
         previewBox.addView(w, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         preview = w
+        applyPreviewLang(w)
         return w
     }
 
@@ -2694,7 +2692,16 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
     }
 
     /** Версия встроенного «Понятного» из самого компилятора (yadro.js: VERSION: "…"), запасной вариант — ponyatny/VERSION.txt. */
+    private var cachedPonyatnyVersion: String? = null
+
     private fun ponyatnyVersion(): String {
+        cachedPonyatnyVersion?.let { return it }
+        val v = readPonyatnyVersion()
+        cachedPonyatnyVersion = v
+        return v
+    }
+
+    private fun readPonyatnyVersion(): String {
         try {
             val yadro = BuildCoordinator.assetText(this, "ponyatny/yadro.js")
             Regex("VERSION:\\s*\"([0-9][0-9A-Za-z.\\-]*)\"").find(yadro)?.groupValues?.get(1)?.let { return it }

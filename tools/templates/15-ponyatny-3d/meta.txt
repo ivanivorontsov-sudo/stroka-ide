@@ -1,0 +1,4 @@
+id=ponyatny-3d
+title=Понятный: 3D-игра «Звёздный бегун»
+lang=ponyatny
+main=игра3д.pon

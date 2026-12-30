@@ -109,6 +109,22 @@
   var Y = window.PonyatnyYadro;
   var io = window.StrokaRuntime.makeIo(log);
   var R = Y ? Y.makeRuntime(io) : null;
+  // Защита от зависаний: счётчик шагов ловит бесконечные циклы, а предел времени (8 с без возврата
+  // в цикл событий) — слишком долгий расчёт. В обработчиках кадров счётчик и время начинаются заново.
+  if (R && typeof R.g === "function") {
+    var __g0 = R.g, __t0 = Date.now();
+    R.g = function () {
+      __g0();
+      if ((R.steps & 4095) === 0 && Date.now() - __t0 > 8000) {
+        var e = new Error("программа работает слишком долго — возможно, цикл никогда не заканчивается");
+        e.isPon = true; e.fatal = true; throw e;
+      }
+    };
+    if (typeof R.callback === "function") {
+      var __cb0 = R.callback;
+      R.callback = function (f, a) { __t0 = Date.now(); return __cb0.call(R, f, a); };
+    }
+  }
   window.__R = R;
   function fn(name) {
     var g = window["$" + name] || window[name];

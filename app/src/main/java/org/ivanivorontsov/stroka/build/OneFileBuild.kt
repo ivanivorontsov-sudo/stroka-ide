@@ -230,6 +230,7 @@ object OneFileBuild {
             www.putAll(wwwFor(source, js ?: throw BuildException("Нет JavaScript для оболочки."), label, assets, fileName))
         }
         for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
+        if (!lower.endsWith(".html") && !lower.endsWith(".htm")) www["stroka-res.js"] = resourcesJs(env.resources.files)
         if (env.resources.files.isNotEmpty()) log("Ресурсы в assets/www: ${env.resources.files.size}")
         val pkg = ApkPacker.packageName(label)
         val java = assets.mainJava.ifBlank { throw BuildException("Нет шаблона Main.java") }
@@ -317,6 +318,27 @@ object OneFileBuild {
         return out
     }
 
+    /**
+     * stroka-res.js: текстовые ресурсы игры (модели .obj/.gltf/.mtl, данные) для прочитай_файл()
+     * и загрузи_obj()/загрузи_gltf(). Встроенное содержимое читается без запросов к файлам,
+     * поэтому работает и в предпросмотре, и в APK (file:///android_asset).
+     */
+    fun resourcesJs(files: Map<String, ByteArray>): ByteArray {
+        val textExt = setOf("obj", "mtl", "gltf", "json", "txt", "csv", "xml", "svg", "pon", "atlas", "tmx", "md")
+        val sb = StringBuilder("window.__STROKA_RES__={")
+        var first = true
+        for ((p, d) in files) {
+            val ext = p.substringAfterLast('.', "").lowercase()
+            if (ext !in textExt || d.size > 8 * 1024 * 1024) continue
+            val text = String(d, Charsets.UTF_8)
+            if (!first) sb.append(',')
+            first = false
+            sb.append(JsonTxt.quote(p)).append(':').append(JsonTxt.quote(text))
+        }
+        sb.append("};\n")
+        return sb.toString().toByteArray(Charsets.UTF_8)
+    }
+
     /** Файлы оболочки (index.html, графика, ядро, программа) — те же, что в APK; для живого запуска в Строке. */
     fun ponWww(
         source: String,
@@ -327,6 +349,7 @@ object OneFileBuild {
     ): Map<String, ByteArray> {
         val www = HashMap(wwwFor(source, PonyatnyJs.compile(source, assets.yadroText, env.withStd(assets)), label, assets, fileName))
         for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
+        www["stroka-res.js"] = resourcesJs(env.resources.files)
         return www
     }
 
@@ -346,6 +369,7 @@ object OneFileBuild {
         www["yadro.js"] = live.yadroText.toByteArray(Charsets.UTF_8)
         www["program.js"] = PonyatnyJs.wrapLive(source, label, mode, prepared, previews).toByteArray(Charsets.UTF_8)
         for ((p, d) in env.resources.files) www.putIfAbsent(p, d)
+        www["stroka-res.js"] = resourcesJs(env.resources.files)
         return www
     }
 
