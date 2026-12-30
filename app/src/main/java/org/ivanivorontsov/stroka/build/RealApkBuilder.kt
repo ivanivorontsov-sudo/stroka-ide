@@ -168,7 +168,7 @@ object RealApkBuilder {
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
-    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="${if (extractNativeLibs) "true" else "false"}">
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:usesCleartextTraffic="false" android:extractNativeLibs="${if (extractNativeLibs) "true" else "false"}" android:hardwareAccelerated="true">
         <activity android:name="${escXml(if (activityClass.contains('.')) activityClass else ".$activityClass")}" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.NoActionBar" android:configChanges="orientation|screenSize|keyboard|keyboardHidden|screenLayout|smallestScreenSize|density" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

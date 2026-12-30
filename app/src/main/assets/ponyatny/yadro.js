@@ -1351,7 +1351,7 @@
     "информация_устройства": [0, 0], "заряд_батареи": [0, 0],
     "сеть_доступна": [0, 0], "открой_настройки": [0, 0],
     "библиотека": [1, 1], "внешняя_функция": [3, 3], "функция_по_адресу": [2, 2], "по_адресу": [2, 2], "обратный_вызов": [2, 2], "буфер": [1, 1], "буфер_ф32": [1, 1], "буфер_ф64": [1, 1], "буфер_ц32": [1, 1], "буфер_ц16": [1, 1], "буфер_ц8": [1, 1],
-    "г3_окно": [2, 3], "г3_шейдер": [2, 2], "г3_меш": [2, 3], "г3_рисовать": [1, 2], "г3_использовать": [1, 1], "г3_униформа": [3, 3], "г3_униформа_целое": [3, 3], "г3_текстура": [3, 3], "г3_текстура_файл": [1, 1], "г3_текстура_слот": [1, 2], "г3_очистить": [0, 3], "г3_режим": [2, 2], "г3_цикл": [1, 1], "г3_стоп": [0, 0], "г3_клавиша": [1, 1], "г3_мышь": [0, 0], "г3_захват_мыши": [1, 1], "г3_размер": [0, 0], "г3_время": [0, 0], "г3_снимок": [1, 1],
+    "г3_окно": [2, 3], "г3_шейдер": [2, 2], "г3_меш": [2, 3], "г3_рисовать": [1, 2], "г3_использовать": [1, 1], "г3_униформа": [3, 3], "г3_униформа_целое": [3, 3], "г3_текстура": [3, 3], "г3_текстура_файл": [1, 1], "г3_текстура_слот": [1, 2], "г3_очистить": [0, 3], "г3_режим": [2, 2], "г3_цикл": [1, 1], "г3_стоп": [0, 0], "г3_клавиша": [1, 1], "г3_мышь": [0, 0], "г3_захват_мыши": [1, 1], "г3_размер": [0, 0], "г3_время": [0, 0], "г3_снимок": [1, 1], "г3_текст": [3, 5], "г3_панель": [4, 5], "г3_джойстик": [0, 1], "г3_кнопка": [4, 6], "г3_тач": [0, 0], "г3_звук": [1, 3],
   };
   const BUILTIN_CLASSES = ["Ошибка"];
   const TYPES = ["число", "строка", "логическое", "список", "словарь", "функция", "ничего", "любое", "целое", "множество"];
@@ -2767,7 +2767,7 @@
       "степень": (a, b) => R.pow(a, b),
       "время": () => Date.now() / 1000,
       "дата_сейчас": () => { const d = new Date(); return new Map([["год", d.getFullYear()], ["месяц", d.getMonth() + 1], ["день", d.getDate()], ["час", d.getHours()], ["минута", d.getMinutes()], ["секунда", d.getSeconds()], ["день_недели", d.getDay() === 0 ? 7 : d.getDay()]]); },
-      "пауза": (ms) => { needNum(ms, "пауза в миллисекундах"); if (ms < 0 || ms > 60000) fail("пауза должна быть от 0 до 60000 миллисекунд"); if (R.fast) return null; if (typeof SharedArrayBuffer !== "undefined" && typeof Atomics !== "undefined") { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } else { const e = Date.now() + ms; while (Date.now() < e) {} } return null; },
+      "пауза": (ms) => { needNum(ms, "пауза в миллисекундах"); if (ms < 0 || ms > 60000) fail("пауза должна быть от 0 до 60000 миллисекунд"); if (R.fast) return null; if (typeof globalThis !== "undefined" && globalThis._pon_host && globalThis._pon_host.sleepMs) { globalThis._pon_host.sleepMs(ms); } else if (typeof SharedArrayBuffer !== "undefined" && typeof Atomics !== "undefined") { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (e) { const e2 = Date.now() + ms; while (Date.now() < e2) {} } } else { const e = Date.now() + ms; while (Date.now() < e) {} } return null; },
       "формат_числа": (v, k) => { needNum(v, "число"); const n = k === undefined ? 2 : needNum(k, "знаков после запятой"); if (n < 0 || n > 10) fail("знаков после запятой — от 0 до 10"); const s = Math.abs(v).toFixed(n).split("."); return (v < 0 && Number(s.join(".")) !== 0 ? "-" : "") + s[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ") + (s[1] ? "," + s[1] : ""); },
       "синус": (v) => Math.sin(needNum(v, "угол в радианах")),
       "косинус": (v) => Math.cos(needNum(v, "угол в радианах")),
@@ -2892,6 +2892,34 @@
       "сеть_доступна": () => systemCall("networkAvailable"),
       "открой_настройки": () => systemCall("openSettings"),
     });
+    const systemCall = (name, ...args) => {
+      const api = io.system;
+      if (!api || typeof api[name] !== "function") fail("Системный вызов «" + name + "» доступен только в Android-приложении или при запуске из Строки.");
+      try { return api[name](...args); }
+      catch (e) { fail("Системный вызов «" + name + "» завершился ошибкой: " + (e && e.message ? e.message : String(e))); }
+    };
+    const gfx = () => { if (!io.gfx) fail("окна, графика и игры работают в песочнице «Понятного», в «Строке» (APK) и в сборке для iOS; в консоли их нет"); return io.gfx; };
+    const toPon = (v) => {
+      if (Array.isArray(v)) return v.map(toPon);
+      if (v && typeof v === "object" && !(v instanceof Map) && !(v instanceof Set) && !v.__cls) { const m = new Map(); for (const k of Object.keys(v)) m.set(k, toPon(v[k])); return m; }
+      return v === undefined ? null : v;
+    };
+    R.callback = (f, args) => {
+      R.steps = 0;
+      try { return f(...(args || [])); }
+      catch (e) {
+        if (e && e.isExit) throw e;
+        if (R.featureCatch(e)) return null;
+        throw e;
+      }
+    };
+    R.errorText = (e) => (R.L ? "Строка " + R.L + ": " : "") + errText(e);
+    for (const name of ["окно", "залей", "прямоугольник", "круг", "линия", "рисуй_текст", "картинка", "каждый_кадр", "клавиша", "мышь", "при_клике", "при_клавише", "стоп_игра", "кнопка", "надпись", "поле_ввода", "значение_поля", "задай_текст", "пищи", "ширина_экрана", "высота_экрана"]) {
+      R.b[name] = (...a) => {
+        for (const x of a) if (typeof x === "number" && !Number.isFinite(x)) fail("в «" + name + "» передано не число: " + show(x));
+        return toPon(gfx().call(name, a, R));
+      };
+    }
     const jsonable = (v) => {
       if (v instanceof Map) { const o = {}; for (const [k, x] of v) o[String(k)] = jsonable(x); return o; }
       if (v instanceof Set) return [...v].map(jsonable);
@@ -2964,35 +2992,7 @@
       else ram().__strokaCache = {};
       return null;
     };
-    const systemCall = (name, ...args) => {
-      const api = io.system;
-      if (!api || typeof api[name] !== "function") fail("Системный вызов «" + name + "» доступен только в Android-приложении или при запуске из Строки.");
-      try { return api[name](...args); }
-      catch (e) { fail("Системный вызов «" + name + "» завершился ошибкой: " + (e && e.message ? e.message : String(e))); }
-    };
-    const gfx = () => { if (!io.gfx) fail("окна, графика и игры работают в песочнице «Понятного», в «Строке» (APK) и в сборке для iOS; в консоли их нет"); return io.gfx; };
-    const toPon = (v) => {
-      if (Array.isArray(v)) return v.map(toPon);
-      if (v && typeof v === "object" && !(v instanceof Map) && !(v instanceof Set) && !v.__cls) { const m = new Map(); for (const k of Object.keys(v)) m.set(k, toPon(v[k])); return m; }
-      return v === undefined ? null : v;
-    };
-    R.callback = (f, args) => {
-      R.steps = 0;
-      try { return f(...(args || [])); }
-      catch (e) {
-        if (e && e.isExit) throw e;
-        if (R.featureCatch(e)) return null;
-        throw e;
-      }
-    };
-    R.errorText = (e) => (R.L ? "Строка " + R.L + ": " : "") + errText(e);
-    for (const name of ["окно", "залей", "прямоугольник", "круг", "линия", "рисуй_текст", "картинка", "каждый_кадр", "клавиша", "мышь", "при_клике", "при_клавише", "стоп_игра", "кнопка", "надпись", "поле_ввода", "значение_поля", "задай_текст", "пищи", "ширина_экрана", "высота_экрана"]) {
-      R.b[name] = (...a) => {
-        for (const x of a) if (typeof x === "number" && !Number.isFinite(x)) fail("в «" + name + "» передано не число: " + show(x));
-        return toPon(gfx().call(name, a, R));
-      };
-    }
-    for (const name of ["г3_окно", "г3_шейдер", "г3_меш", "г3_рисовать", "г3_использовать", "г3_униформа", "г3_униформа_целое", "г3_текстура", "г3_текстура_файл", "г3_текстура_слот", "г3_очистить", "г3_режим", "г3_цикл", "г3_стоп", "г3_клавиша", "г3_мышь", "г3_захват_мыши", "г3_размер", "г3_время", "г3_снимок"]) {
+    for (const name of ["г3_окно", "г3_шейдер", "г3_меш", "г3_рисовать", "г3_использовать", "г3_униформа", "г3_униформа_целое", "г3_текстура", "г3_текстура_файл", "г3_текстура_слот", "г3_очистить", "г3_режим", "г3_цикл", "г3_стоп", "г3_клавиша", "г3_мышь", "г3_захват_мыши", "г3_размер", "г3_время", "г3_снимок", "г3_текст", "г3_панель", "г3_джойстик", "г3_кнопка", "г3_тач", "г3_звук"]) {
       R.b[name] = (...a) => {
         if (!io.gfx3d) fail("3D работает в песочнице «Понятного» (WebGL) и в нативной сборке (ponyatny собрать файл.pon --нативно); в обычном запуске через Node его нет");
         return toPon(io.gfx3d.call(name, a, R));
@@ -3058,5 +3058,5 @@
       "}}\n";
   }
 
-  return { VERSION: "2.9.0", transliterate, makeRenamer, jsIdent, nearest, autoKeyword, mixedScript, MAX_DEPTH, tokenize, parse, analyze, generate, frontend, compile, run, execute, standalone, makeRuntime, nodeAsk, resolveImports, CompileError, suggest, levenshtein, KEYWORDS: ALL_WORDS.concat(Object.keys(ALIASES)), ALIASES, RESERVED, BUILTINS, TYPES };
+  return { VERSION: "3.0.0", transliterate, makeRenamer, jsIdent, nearest, autoKeyword, mixedScript, MAX_DEPTH, tokenize, parse, analyze, generate, frontend, compile, run, execute, standalone, makeRuntime, nodeAsk, resolveImports, CompileError, suggest, levenshtein, KEYWORDS: ALL_WORDS.concat(Object.keys(ALIASES)), ALIASES, RESERVED, BUILTINS, TYPES };
 });

@@ -37,8 +37,8 @@ android {
         applicationId = "org.ivanivorontsov.stroka"
         minSdk = 26
         targetSdk = 35
-        versionCode = 25
-        versionName = "1.15.4"
+        versionCode = 26
+        versionName = "1.16.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters.clear()

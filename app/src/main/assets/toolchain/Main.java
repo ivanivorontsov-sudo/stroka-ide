@@ -48,7 +48,8 @@ public class Main extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setAllowFileAccess(false);
+        settings.setAllowFileAccess(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowContentAccess(true);
         web.addJavascriptInterface(new SystemBridge(this), "StrokaSystem");
         web.setWebChromeClient(new WebChromeClient() {

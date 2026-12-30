@@ -29,6 +29,10 @@
             android:name=".run.JsEngineService"
             android:exported="false"
             android:process=":jsengine" />
+        <service
+            android:name=".run.PreviewEngineService"
+            android:exported="false"
+            android:process=":preview" />
 
         <activity
             android:name=".ui.MainActivity"
