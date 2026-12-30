@@ -252,13 +252,19 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         restoreSession()
         handleIntent(intent)
         setupBack()
-        try { showLegacyKeyNotice() } catch (e: Throwable) { android.util.Log.w("Stroka", "legacy key notice", e) }
+        // Диалог показываем после того, как окно прикреплено: показ прямо в onCreate при быстром
+        // закрытии экрана оставлял окно диалога без активности (WindowLeaked).
+        window.decorView.post { showLegacyKeyNotice() }
     }
 
     /** Один раз после обновления до 1.13: общий ключ подписи заменён личным ключом телефона. */
+    private var legacyKeyDialog: androidx.appcompat.app.AlertDialog? = null
+
     private fun showLegacyKeyNotice() {
-        if (!org.ivanivorontsov.stroka.build.DeviceSigningKey.migrateLegacy(this)) return
-        MaterialAlertDialogBuilder(this)
+        if (isFinishing || isDestroyed) return
+        try {
+            if (!org.ivanivorontsov.stroka.build.DeviceSigningKey.migrateLegacy(this)) return
+            legacyKeyDialog = MaterialAlertDialogBuilder(this)
             .setTitle("Новый ключ подписи приложений")
             .setMessage("Раньше Строка подписывала собранные APK общим ключом, который был опубликован вместе с исходниками. " +
                 "Теперь у каждого телефона свой ключ — его создаёт сама Строка, и никто другой не сможет выпустить «обновление» вашего приложения.\n\n" +
@@ -271,7 +277,11 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 startActivity(Intent(this, SettingsActivity::class.java))
             }
             .setCancelable(false)
-            .show()
+            .create()
+        legacyKeyDialog?.show()
+        } catch (e: Throwable) {
+            android.util.Log.w("Stroka", "legacy key notice", e)
+        }
     }
 
     private fun bindViews() {
@@ -449,6 +459,8 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     override fun onDestroy() {
+        try { legacyKeyDialog?.dismiss() } catch (_: Throwable) {}
+        legacyKeyDialog = null
         super.onDestroy()
         voice.release()
         js.release()
