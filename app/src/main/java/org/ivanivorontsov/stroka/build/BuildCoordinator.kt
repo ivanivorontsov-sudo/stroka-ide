@@ -54,7 +54,7 @@ object BuildCoordinator {
             "var STROKA_FILES = " + filesJson + ";\n" +
             "(function(){\n" +
             "  var src = " + quoted + ";\n" +
-            "  var js = PonyatnyYadro.compile(src, { file: " + PonyatnyJs.json(prepared.fileName) + ", resolve: function(p, from){ return strokaResolve(p, from, STROKA_STD, STROKA_FILES); } });\n" +
+            "  var js = PonyatnyYadro.compile(src, { file: " + PonyatnyJs.json(prepared.fileName) + ", resolve: function(p, from){ return strokaResolve(p, from, STROKA_STD, STROKA_FILES); }, guard: true });\n" +
             "  var __R = window.__R = PonyatnyYadro.makeRuntime({\n" +
             "    write: function(s){ console.log(String(s)); },\n" +
             "    writeErr: function(s){ console.error(String(s)); },\n" +

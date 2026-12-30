@@ -1057,10 +1057,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         findViewById<Button>(R.id.panelLang).setOnClickListener { pickCodePreviewLang() }
         findViewById<ImageButton>(R.id.panelFullscreen).setOnClickListener { togglePanelFullscreen() }
         findViewById<ImageButton>(R.id.panelClose).setOnClickListener { hidePanel() }
-        findViewById<ImageButton>(R.id.panelClear).setOnClickListener {
-            if (previewBox.visibility == View.VISIBLE) refreshPreview()
-            else if (codePreviewLang != null) { codePreviewLang = null; applyCodePreviewChrome(); renderConsole() }
-            else { consoleBuf.clear(); renderConsole() }
+        findViewById<ImageButton>(R.id.panelClear).setOnClickListener { resetConsole() }
+        findViewById<ImageButton>(R.id.panelClear).setOnLongClickListener {
+            // Долгое нажатие на вкладке «Просмотр» — прежнее поведение: обновить предпросмотр.
+            if (previewBox.visibility == View.VISIBLE) { refreshPreview(); true } else false
         }
         findViewById<ImageButton>(R.id.panelStop).setOnClickListener { stopRun() }
         findViewById<ImageButton>(R.id.panelCopy).setOnClickListener { copyConsole() }
@@ -1170,6 +1170,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun copyConsole() {
+        if (pendingOut.isNotEmpty()) flushConsole()
         val text = if (codePreviewLang != null) consoleText.text.toString() else consoleBuf.toString()
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Консоль", text))
@@ -1258,6 +1259,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun renderConsole() {
+        if (pendingOut.isNotEmpty()) { flushConsole(); return }
         val target = codePreviewLang
         if (target != null) {
             val d = docs.getOrNull(current)
@@ -1303,7 +1305,38 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private fun jsonQuote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 
+    // Батчинг вывода: программа, печатающая тысячи строк, раньше на каждую строку заново
+    // перерисовывала весь текст консоли (и переводила его на другой язык) — интерфейс зависал.
+    /** Номер запуска: вывод и завершение остановленного/сброшенного запуска больше не попадают в консоль. */
+    private var consoleEpoch = 0
+    private val pendingOut = ArrayList<Pair<String, Kind>>()
+    private var pendingOutChars = 0
+    private var flushScheduled = false
+    private val flushConsoleTask = Runnable { flushConsole() }
+
     private fun appendConsole(s: String, kind: Kind) {
+        if (s.isEmpty()) return
+        pendingOut.add(s to kind)
+        pendingOutChars += s.length
+        if (pendingOutChars > 64_000) { flushConsole(); return }
+        if (!flushScheduled) {
+            flushScheduled = true
+            main.postDelayed(flushConsoleTask, 40)
+        }
+    }
+
+    private fun flushConsole() {
+        main.removeCallbacks(flushConsoleTask)
+        flushScheduled = false
+        if (pendingOut.isEmpty()) return
+        val batch = ArrayList(pendingOut)
+        pendingOut.clear()
+        pendingOutChars = 0
+        for ((s, kind) in batch) appendConsoleNow(s, kind)
+        renderConsole()
+    }
+
+    private fun appendConsoleNow(s: String, kind: Kind) {
         val start = consoleBuf.length
         consoleBuf.append(s)
         val color = when (kind) {
@@ -1314,7 +1347,6 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         }
         if (color != 0) consoleBuf.setSpan(ForegroundColorSpan(color), start, consoleBuf.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         if (consoleBuf.length > 300_000) consoleBuf.delete(0, consoleBuf.length - 200_000)
-        renderConsole()
     }
 
     private fun sendInput() {
@@ -1326,9 +1358,39 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun stopRunSilent() {
+        consoleEpoch++
+        python.cancelPending()
         if (python.isRunning) python.stop()
         if (js.isRunning) js.stop()
         if (jvm.isRunning) jvm.stop()
+    }
+
+    /**
+     * Кнопка сброса и очистки консоли: останавливает текущий запуск (в том числе зависший),
+     * пересоздаёт зависший предпросмотр, очищает консоль и возвращает её в исходное состояние.
+     */
+    private fun resetConsole() {
+        val wasRunning = python.isRunning || js.isRunning || jvm.isRunning
+        consoleEpoch++
+        stopRunSilent()
+        liveRunSeq.incrementAndGet()
+        main.removeCallbacks(previewTask)
+        pendingOut.clear()
+        pendingOutChars = 0
+        main.removeCallbacks(flushConsoleTask)
+        flushScheduled = false
+        consoleBuf.clear()
+        inputRow.visibility = View.GONE
+        consoleInput.setText("")
+        // Предпросмотр мог зависнуть в бесконечном цикле JS — уничтожаем его, при необходимости он создастся заново.
+        preview?.let { w ->
+            try { w.stopLoading(); (w.parent as? ViewGroup)?.removeView(w); w.destroy() } catch (_: Exception) {}
+        }
+        preview = null
+        livePon = false
+        if (codePreviewLang != null) { codePreviewLang = null; applyCodePreviewChrome() }
+        renderConsole()
+        panelStatus.text = if (wasRunning) "Сброшено: запуск остановлен, консоль очищена" else "Консоль очищена"
     }
 
     private fun runCurrent() {
@@ -1445,8 +1507,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         appendConsole("▶ ${d.lang.title.lowercase()} ${d.name}\n", Kind.INFO)
         panelStatus.text = "Компиляция…"
         inputRow.visibility = View.VISIBLE
+        val epoch = ++consoleEpoch
         jvm.run(d.text, d.name, { BuildCoordinator.prepare(this) }, object : org.ivanivorontsov.stroka.run.JvmRunner.Sink {
             override fun onOutput(text: String, error: Boolean) {
+                if (epoch != consoleEpoch) return
                 if (text.startsWith("▶ запуск")) panelStatus.text = "Выполняется…"
                 appendConsole(text, if (error) Kind.ERR else Kind.OUT)
                 if (showInPreview) {
@@ -1455,6 +1519,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 }
             }
             override fun onFinished(code: Int, millis: Long) {
+                if (epoch != consoleEpoch) return
                 inputRow.visibility = View.GONE
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
@@ -1584,8 +1649,10 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         appendConsole("▶ python $name\n", Kind.INFO)
         panelStatus.text = "Python выполняется…"
         inputRow.visibility = View.VISIBLE
+        val epoch = ++consoleEpoch
         python.run(code, name, cwd, object : PythonRunner.Sink {
             override fun onOutput(text: String, error: Boolean) {
+                if (epoch != consoleEpoch) return
                 appendConsole(text, if (error) Kind.ERR else Kind.OUT)
                 if (showInPreview && !gotHtmlPreview && curDoc != null) {
                     liveBuf.append(text)
@@ -1593,11 +1660,13 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 }
             }
             override fun onInputRequested(prompt: String) {
+                if (epoch != consoleEpoch) return
                 panelStatus.text = "Ждёт ввода…"
                 consoleInput.requestFocus()
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showSoftInput(consoleInput, 0)
             }
             override fun onPreview(html: String) {
+                if (epoch != consoleEpoch) return
                 gotHtmlPreview = true
                 previewOwnerKey = curDoc?.ref?.key
                 showPanel(true)
@@ -1606,6 +1675,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                 panelStatus.text = "Просмотр: $name"
             }
             override fun onFinished(code: Int, millis: Long) {
+                if (epoch != consoleEpoch) return
                 inputRow.visibility = View.GONE
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
@@ -1617,12 +1687,13 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun runJs(code: String, name: String) {
-        if (python.isRunning || js.isRunning) { toast("Программа уже выполняется"); return }
+        if (python.isRunning) python.stop()
         showPanel(false)
         appendConsole("▶ js $name\n", Kind.INFO)
         panelStatus.text = "JavaScript выполняется…"
+        val epoch = ++consoleEpoch
         js.run(code, name, object : JsRunner.Sink {
-            override fun onOutput(text: String, error: Boolean) = appendConsole(text, if (error) Kind.ERR else Kind.OUT)
+            override fun onOutput(text: String, error: Boolean) { if (epoch != consoleEpoch) return; appendConsole(text, if (error) Kind.ERR else Kind.OUT) }
             override fun onPrompt(message: String, default: String, result: (String?) -> Unit) {
                 val input = EditText(this@MainActivity).apply { setText(default); setSingleLine(true) }
                 val box = FrameLayout(this@MainActivity).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input) }
@@ -1633,6 +1704,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
                     .setOnDismissListener { if (!answered) result(null) }.show()
             }
             override fun onFinished(code: Int, millis: Long) {
+                if (epoch != consoleEpoch) return
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
             }
@@ -1640,9 +1712,20 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     }
 
     private fun stopRun() {
+        python.cancelPending()
         if (python.isRunning) python.stop()
         if (js.isRunning) js.stop()
         if (jvm.isRunning) { jvm.stop(); appendConsole("Остановка: программа получит прерывание; бесконечный цикл без ввода может работать до выхода из Строки.\n", Kind.INFO) }
+        consoleEpoch++
+        // Зависший живой предпросмотр (бесконечный цикл в JS) останавливаем пересозданием WebView.
+        if (livePon && previewBox.visibility == View.VISIBLE && preview != null) {
+            liveRunSeq.incrementAndGet()
+            preview?.let { w -> try { w.stopLoading(); (w.parent as? ViewGroup)?.removeView(w); w.destroy() } catch (_: Exception) {} }
+            preview = null
+            livePon = false
+            appendConsole("■ предпросмотр остановлен\n", Kind.INFO)
+            panelStatus.text = "Остановлено"
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -2194,8 +2277,10 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         appendConsole("▶ понятный $name\n", Kind.INFO)
         panelStatus.text = "«Понятный» выполняется…"
         val script = BuildCoordinator.runScript(code, yadro, compileEnvFor(docs[current]))
+        val epoch = ++consoleEpoch
         js.run(script, name, object : JsRunner.Sink {
             override fun onOutput(text: String, error: Boolean) {
+                if (epoch != consoleEpoch) return
                 appendConsole(text, if (error) Kind.ERR else Kind.OUT)
                 if (showInPreview && curDoc != null) {
                     liveBuf.append(text)
@@ -2212,6 +2297,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     .setOnDismissListener { if (!answered) result(null) }.show()
             }
             override fun onFinished(code: Int, millis: Long) {
+                if (epoch != consoleEpoch) return
                 panelStatus.text = "Завершено: код $code, $millis мс"
                 appendConsole("■ код выхода $code ($millis мс)\n", if (code == 0) Kind.INFO else Kind.ERR)
                 if (showInPreview && curDoc != null) {

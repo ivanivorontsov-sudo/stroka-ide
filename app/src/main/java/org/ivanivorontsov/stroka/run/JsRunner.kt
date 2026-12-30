@@ -40,18 +40,25 @@ class JsRunner(private val ctx: Context) {
     private var started = 0L
     private var pending: String? = null
     private var systemApiEnabled = false
+    /** Номер текущего запуска: колбэки прошлого запуска (вывод, завершение) игнорируются. */
+    private var generation = 0
+    private var waitingInput = false
+    private var timeoutMs = DEFAULT_TIMEOUT_MS
     var isRunning = false
         private set
 
-    inner class Bridge {
+    /** Вызывается на главном потоке, если программа не завершилась за отведённое время и была остановлена. */
+    var onTimeout: ((limitMs: Long) -> Unit)? = null
+
+    inner class Bridge(private val gen: Int) {
         @JavascriptInterface
         fun log(level: String, msg: String) {
-            main.post { sink?.onOutput(msg + "\n", level == "error" || level == "warn") }
+            main.post { if (gen == generation) sink?.onOutput(msg + "\n", level == "error" || level == "warn") }
         }
 
         @JavascriptInterface
         fun done(ok: Boolean) {
-            main.post { finish(if (ok) 0 else 1) }
+            main.post { if (gen == generation) finish(if (ok) 0 else 1) }
         }
     }
 
@@ -156,10 +163,29 @@ class JsRunner(private val ctx: Context) {
         return try { if (latch.await(2, TimeUnit.SECONDS)) value.get() else fallback } catch (_: InterruptedException) { fallback }
     }
 
+    private val timeoutTask = Runnable { onWatchdog() }
+
+    private fun armWatchdog() {
+        main.removeCallbacks(timeoutTask)
+        if (timeoutMs > 0) main.postDelayed(timeoutTask, timeoutMs)
+    }
+
+    private fun onWatchdog() {
+        if (!isRunning) return
+        if (waitingInput) { armWatchdog(); return } // программа ждёт ответа пользователя — не считаем зависанием
+        val limit = timeoutMs
+        web?.destroy()
+        web = null
+        sink?.onOutput("Программа остановлена: она не завершилась за " + (limit / 1000) + " с. Возможно, бесконечный цикл или слишком долгий расчёт.\n", true)
+        finish(124)
+        onTimeout?.invoke(limit)
+    }
+
     private fun finish(code: Int) {
         if (!isRunning) return
         isRunning = false
-        main.removeCallbacksAndMessages(TIMEOUT_TOKEN)
+        waitingInput = false
+        main.removeCallbacks(timeoutTask)
         sink?.onFinished(code, System.currentTimeMillis() - started)
     }
 
@@ -167,21 +193,27 @@ class JsRunner(private val ctx: Context) {
     private fun ensure(): WebView {
         web?.let { return it }
         val w = WebView(ctx)
+        val gen = generation
         w.settings.javaScriptEnabled = true
         w.settings.allowFileAccess = false
         w.settings.allowContentAccess = false
-        w.addJavascriptInterface(Bridge(), "StrokaHost")
+        w.addJavascriptInterface(Bridge(gen), "StrokaHost")
         if (systemApiEnabled) w.addJavascriptInterface(SystemBridge(), "StrokaSystem")
         w.webChromeClient = object : WebChromeClient() {
             override fun onJsPrompt(view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
                 val s = sink
-                if (s == null) { result.cancel(); return true }
-                s.onPrompt(message ?: "", defaultValue ?: "") { v -> if (v == null) result.cancel() else result.confirm(v) }
+                if (s == null || gen != generation) { result.cancel(); return true }
+                waitingInput = true
+                s.onPrompt(message ?: "", defaultValue ?: "") { v ->
+                    if (gen == generation) { waitingInput = false; armWatchdog() }
+                    if (v == null) result.cancel() else result.confirm(v)
+                }
                 return true
             }
         }
         w.webViewClient = object : android.webkit.WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (gen != generation) return
                 val js = pending
                 pending = null
                 if (js != null) view?.evaluateJavascript(js, null)
@@ -192,13 +224,25 @@ class JsRunner(private val ctx: Context) {
         return w
     }
 
-    fun run(code: String, fileName: String, sink: Sink, enableSystemApi: Boolean = false) {
-        if (isRunning) return
+    /**
+     * Запускает программу. Прошлый запуск, если он ещё идёт, останавливается (новый запуск отменяет предыдущий).
+     * [limitMs] — сторожевой таймер: если программа не завершилась за это время и не ждёт ввода, она останавливается.
+     */
+    fun run(code: String, fileName: String, sink: Sink, enableSystemApi: Boolean = false, limitMs: Long = DEFAULT_TIMEOUT_MS) {
+        if (isRunning) {
+            isRunning = false
+            main.removeCallbacks(timeoutTask)
+            this.sink?.onOutput("■ предыдущий запуск остановлен новым запуском\n", false)
+        }
+        generation++
         this.sink = sink
         isRunning = true
+        waitingInput = false
+        timeoutMs = limitMs
         started = System.currentTimeMillis()
         release()
         systemApiEnabled = enableSystemApi
+        armWatchdog()
         val payload = JSONObject.quote(code)
         val name = JSONObject.quote(fileName)
         pending = "window.__strokaRun($payload, $name);"
@@ -207,6 +251,7 @@ class JsRunner(private val ctx: Context) {
 
     fun stop() {
         if (!isRunning) return
+        generation++
         web?.destroy()
         web = null
         sink?.onOutput("Остановлено\n", true)
@@ -220,7 +265,8 @@ class JsRunner(private val ctx: Context) {
     }
 
     companion object {
-        private val TIMEOUT_TOKEN = Any()
+        /** Сторожевой таймер консольного запуска JS / «Понятного». */
+        const val DEFAULT_TIMEOUT_MS = 60_000L
         private const val HARNESS = """<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>
 (function(){
   function fmt(v){

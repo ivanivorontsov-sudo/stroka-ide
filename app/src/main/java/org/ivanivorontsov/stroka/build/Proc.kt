@@ -18,8 +18,17 @@ object Proc {
         } catch (ex: Exception) {
             return ProcResult(127, "Не удалось запустить «${cmd.first()}»: ${ex.message}")
         }
-        val out = p.inputStream.bufferedReader(Charsets.UTF_8).readText()
-        if (!p.waitFor(timeoutSec, TimeUnit.SECONDS)) {
+        // Вывод читается в отдельном потоке: иначе зависший процесс, который не закрывает stdout,
+        // держал бы readText бесконечно и таймаут ниже никогда бы не сработал.
+        val sb = StringBuilder()
+        val reader = Thread {
+            try { p.inputStream.bufferedReader(Charsets.UTF_8).forEachLine { synchronized(sb) { sb.append(it).append('\n') } } } catch (_: Exception) {}
+        }.apply { isDaemon = true; start() }
+        val finished = p.waitFor(timeoutSec, TimeUnit.SECONDS)
+        if (!finished) p.destroyForcibly()
+        reader.join(2000)
+        val out = synchronized(sb) { sb.toString() }
+        if (!finished) {
             p.destroyForcibly()
             return ProcResult(124, "Команда превысила $timeoutSec с: ${cmd.joinToString(" ")}\n$out")
         }

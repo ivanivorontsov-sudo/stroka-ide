@@ -89,9 +89,30 @@ class PythonRunner(private val ctx: Context) {
         input.offer(line)
     }
 
+    @Volatile private var generation = 0
+    private class Pending(val code: String, val fileName: String, val cwd: String?, val sink: Sink)
+    private var pendingRun: Pending? = null
+
+    /**
+     * Запускает программу. Если прошлая ещё выполняется, она останавливается, а новая стартует,
+     * как только прошлая завершится (раньше новый запуск молча пропадал).
+     */
     fun run(code: String, fileName: String, cwd: String?, sink: Sink) {
-        if (!running.compareAndSet(false, true)) return
+        if (!running.compareAndSet(false, true)) {
+            synchronized(this) { pendingRun = Pending(code, fileName, cwd, sink) }
+            stop()
+            main.postDelayed({
+                val p = synchronized(this) { pendingRun }
+                if (p != null && running.get()) p.sink.onOutput("Прошлая программа Python ещё не остановилась — новый запуск начнётся сразу после неё.\n", false)
+            }, 3000)
+            return
+        }
+        startThread(code, fileName, cwd, sink)
+    }
+
+    private fun startThread(code: String, fileName: String, cwd: String?, sink: Sink) {
         input.clear()
+        val gen = ++generation
         Thread({
             val start = System.currentTimeMillis()
             var status = 1
@@ -108,7 +129,11 @@ class PythonRunner(private val ctx: Context) {
                 activeCb = null
                 running.set(false)
                 val ms = System.currentTimeMillis() - start
-                main.postDelayed({ sink.onFinished(status, ms) }, 60)
+                main.postDelayed({ if (gen == generation) sink.onFinished(status, ms) }, 60)
+                val next = synchronized(this) { pendingRun.also { pendingRun = null } }
+                if (next != null && running.compareAndSet(false, true)) {
+                    main.post { startThread(next.code, next.fileName, next.cwd, next.sink) }
+                }
             }
         }, "python-run").apply { isDaemon = true }.start()
     }
@@ -116,6 +141,9 @@ class PythonRunner(private val ctx: Context) {
     fun postUiEvent(event: String) {
         activeCb?.postUiEvent(event)
     }
+
+    /** Отменяет отложенный запуск (кнопка сброса). */
+    fun cancelPending() { synchronized(this) { pendingRun = null } }
 
     fun stop() {
         if (!running.get()) return
