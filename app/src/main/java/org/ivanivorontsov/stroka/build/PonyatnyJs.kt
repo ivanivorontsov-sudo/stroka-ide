@@ -163,7 +163,7 @@ try {
     }
 
     private fun compileWithWebView(ctx: android.content.Context, source: String, yadroSource: String, env: CompileEnv): String =
-        evalInWebView(ctx, yadroSource, "", env, "{ok:true,js:PonyatnyYadro.compile(" + JSONObject.quote(source) + ",{file:" + json(env.fileName) + ",resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);},guard:true}})}", "js")
+        evalInWebView(ctx, yadroSource, "", env, "{ok:true,js:PonyatnyYadro.compile(" + JSONObject.quote(source) + ",{file:" + json(env.fileName) + ",resolve:function(p,from){return strokaResolve(p,from,STROKA_STD,STROKA_FILES);},guard:true})}", "js")
 
     /** Нативная сборка (Понятный 2.8): frontend → PonyatnyNativ.buildNative → байты (base64 через JSON). */
     fun compileNative(source: String, yadroSource: String, nativSource: String, target: String, env: CompileEnv = CompileEnv()): ByteArray {
