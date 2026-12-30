@@ -25,6 +25,10 @@
 
         <activity android:name=".ui.GitHubActionsActivity" android:exported="false" />
         <receiver android:name=".install.InstallReceiver" android:exported="false" />
+        <service
+            android:name=".run.JsEngineService"
+            android:exported="false"
+            android:process=":jsengine" />
 
         <activity
             android:name=".ui.MainActivity"

@@ -150,7 +150,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
     private var suppressPanelTabEvents = false
     private val liveRunSeq = java.util.concurrent.atomic.AtomicInteger(0)
     private lateinit var python: PythonRunner
-    private lateinit var js: JsRunner
+    private lateinit var js: org.ivanivorontsov.stroka.run.RemoteJsRunner
     private lateinit var jvm: org.ivanivorontsov.stroka.run.JvmRunner
     private lateinit var voice: VoiceInput
     private val git = GitOps { line -> main.post { appendConsole(line + "\n", Kind.INFO) } }
@@ -238,7 +238,7 @@ class MainActivity : AppCompatActivity(), CodeEditor.Listener, ExtraKeysView.Lis
         prefs = Prefs(this)
         setContentView(R.layout.activity_main)
         python = PythonRunner(this)
-        js = JsRunner(this)
+        js = org.ivanivorontsov.stroka.run.RemoteJsRunner(this)
         jvm = org.ivanivorontsov.stroka.run.JvmRunner(this)
         voice = VoiceInput(this, this)
         bindViews()
@@ -2277,9 +2277,8 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         }
         appendConsole("▶ понятный $name\n", Kind.INFO)
         panelStatus.text = "«Понятный» выполняется…"
-        val script = BuildCoordinator.runScript(code, yadro, compileEnvFor(docs[current]))
         val epoch = ++consoleEpoch
-        js.run(script, name, object : JsRunner.Sink {
+        val ponSink = object : JsRunner.Sink {
             override fun onOutput(text: String, error: Boolean) {
                 if (epoch != consoleEpoch) return
                 appendConsole(text, if (error) Kind.ERR else Kind.OUT)
@@ -2305,7 +2304,26 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                     renderLiveOutputPreview(curDoc, "Понятный · код $code, $millis мс", liveBuf.toString(), running = false)
                 }
             }
-        }, enableSystemApi = true)
+        }
+        // Подготовка скрипта (чтение ядра, библиотек, возможная загрузка «стд/…» по сети) — в фоне,
+        // чтобы главный поток и кнопки «Стоп»/«Очистить» оставались отзывчивыми.
+        val envDoc = docs[current]
+        io.execute {
+            val script = try {
+                BuildCoordinator.runScript(code, yadro, compileEnvFor(envDoc))
+            } catch (e: Throwable) {
+                main.post {
+                    if (epoch != consoleEpoch) return@post
+                    appendConsole("Не удалось подготовить запуск «Понятного»: " + (e.message ?: e.toString()) + "\n", Kind.ERR)
+                    panelStatus.text = "Ошибка запуска"
+                }
+                return@execute
+            }
+            main.post {
+                if (epoch != consoleEpoch) return@post
+                js.run(script, name, ponSink, enableSystemApi = true)
+            }
+        }
     }
 
     private fun pickBuildFolder() {
