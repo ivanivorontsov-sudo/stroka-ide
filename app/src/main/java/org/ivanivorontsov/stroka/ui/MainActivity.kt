@@ -2693,8 +2693,23 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
         }
     }
 
+    /** Версия встроенного «Понятного» из самого компилятора (yadro.js: VERSION: "…"), запасной вариант — ponyatny/VERSION.txt. */
+    private fun ponyatnyVersion(): String {
+        try {
+            val yadro = BuildCoordinator.assetText(this, "ponyatny/yadro.js")
+            Regex("VERSION:\\s*\"([0-9][0-9A-Za-z.\\-]*)\"").find(yadro)?.groupValues?.get(1)?.let { return it }
+        } catch (_: Exception) {}
+        return try { BuildCoordinator.assetText(this, "ponyatny/VERSION.txt").trim().split(Regex("\\s+")).lastOrNull { it.firstOrNull()?.isDigit() == true }.orEmpty().removePrefix("v") } catch (_: Exception) { "" }
+    }
+
     private fun showPonyatnyHelp() {
-        val text = try { BuildCoordinator.assetText(this, "ponyatny/СИНТАКСИС.md") } catch (e: Exception) { "Не удалось открыть справку: ${e.message}" }
+        val version = ponyatnyVersion()
+        val text = try {
+            val raw = BuildCoordinator.assetText(this, "ponyatny/СИНТАКСИС.md")
+            // Версия в заголовке справки берётся из встроенного компилятора, а не из устаревшего текста файла.
+            if (version.isBlank()) raw else raw.replaceFirst(Regex("версия\\s+[0-9][0-9.]*"), "версия " + version)
+        } catch (e: Exception) { "Не удалось открыть справку: " + (e.message ?: "") }
+        val helpTitle = if (version.isBlank()) "Язык «Понятный»" else "Язык «Понятный» " + version
         val view = ScrollView(this).apply {
             addView(TextView(this@MainActivity).apply {
                 this.text = text
@@ -2703,7 +2718,7 @@ addEventListener('error',function(e){var f=function(){add('#f88',['Ошибка:
                 setPadding(dp(20), dp(12), dp(20), dp(12))
             })
         }
-        MaterialAlertDialogBuilder(this).setTitle("Язык «Понятный»").setView(view).setPositiveButton("Закрыть", null).show()
+        MaterialAlertDialogBuilder(this).setTitle(helpTitle).setView(view).setPositiveButton("Закрыть", null).show()
     }
 
     private fun openAiChat() {

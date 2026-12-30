@@ -50,8 +50,7 @@ class ConsoleHangFixTest {
             "const src = " + q(src) + ";\n" +
             "try {\n" +
             "  const code = Y.compile(src, { guard: true });\n" +
-            "  const __R = Y.makeRuntime({ write: () => {}, writeErr: () => {}, maxSteps: 200000 });\n" +
-            "  (0, eval)(code);\n" +
+            "  Y.run(src, { guard: true, maxSteps: 200000, write: () => {} });\n" +
             "  console.log('NO_ERROR');\n" +
             "} catch (e) { console.log('ERR ' + (e && e.message)); }\n"
         val (done, out) = runNode(js, 20)
